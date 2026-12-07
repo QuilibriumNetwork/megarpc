@@ -324,6 +324,7 @@ commit = "de97820bff58120407ced67b3b11e00550cd1598" # tag 0.2.4-category
 license = "MIT OR Apache-2.0"
 changes = [
   "vendored as its own workspace (excluded from megarpc's) for vendor/monad-bft's dataplane, so no git source is needed; members trimmed to monoio and monoio-macros",
+  "monoio/src/buf/ring_buf.rs (Linux only): the three slices of the buffer ring's data take an explicit reference to the dereferenced `UnsafeCell` pointer (`&(&*ptr)[..]`, `&mut (&mut *ptr)[..]`), which Rust 1.89 on refuses implicitly (`dangerous_implicit_autorefs`); the same references as before",
 ]
 
 [brotli]

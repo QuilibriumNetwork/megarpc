@@ -1,0 +1,75 @@
+# Ethereum mainnet, lite (as configs/mainnet-lite.yaml: a minimal reth node from reth's snapshot,
+# exact current balances, 30 days of history), serving private queries on :8549. Balances, nonces
+# and token holdings are answered by PIR from tables megarpc builds from the node and the index;
+# any other JSON-RPC a client sends privately is answered by megarpc's own JSON-RPC, in process.
+# The public APIs listen on loopback only.
+#
+# Copy this to configs/mainnet-lite-private.local.yaml (ignored by git), then fill in:
+#   - head.checkpoint: a finalized beacon block root under 14 days old, from a source you trust;
+#   - private.issuance.api_keys: one key per integration (tokens are issued under them).
+#
+#   cargo run --release -p megarpc -- -config configs/mainnet-lite-private.local.yaml
+#
+# On first start the endpoint makes its keys under private.data_dir/keys (keep them: the signing
+# key is what clients pin) and writes the ML-DSA-65 verifying key to private.data_dir/verifying.key.
+# The tables are built once the node is serving, then follow it block by block and survive
+# restarts. Requests and replies are sealed end to end; clients reach :8549 through an anonymous
+# network, so expose it to that network's relays, not to the open internet.
+
+chains:
+  - chain_id: 1
+    enabled: true
+    activity_window: 30d
+    execution:
+      datadir: /data/megarpc/eth-lite/reth
+      mode: minimal
+      p2p_port: 30303
+      # The newest snapshot reth's service lists; `manifest:` names another (URL or path).
+      snapshot:
+        verify_state: true
+      head:
+        source: helios
+        beacon_rpcs:
+          - https://lodestar-mainnet.chainsafe.io
+        checkpoint: "0x0000000000000000000000000000000000000000000000000000000000000000"
+        rpcs:
+          - https://ethereum-rpc.publicnode.com
+        fallback: rpc_follow
+    private:
+      accounts: true
+      holdings: true
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/eth-lite/rocksdb
+  sqlite:
+    path: /data/megarpc/eth-lite/megarpc.db
+
+api:
+  grpc:
+    enabled: false
+  rest:
+    enabled: true
+    address: "127.0.0.1:8080"
+  jsonrpc:
+    enabled: true
+    address: "127.0.0.1:8545"
+  graphql:
+    enabled: false
+
+private:
+  enabled: true
+  address: ":8549"
+  data_dir: /data/megarpc/eth-lite/private
+  issuance:
+    api_keys: ["replace-with-a-long-random-key"]
+    # Tokens per issuance request, how often an issuance epoch closes, how long a token stays
+    # spendable after it, and tokens per key per day.
+    batch: 32
+    epoch: 10m
+    token_validity: 7d
+    daily_limit: 100000
+
+log:
+  level: info
+  format: json

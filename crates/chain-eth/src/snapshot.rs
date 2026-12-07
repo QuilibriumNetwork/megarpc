@@ -10,8 +10,11 @@
 //! history against the chain and seeds balances from the receipts ([`megarpc_node_core::seed`]);
 //! the node's pruning (`execution.mode`) drops the old receipts once it has.
 //!
-//! A marker in the datadir records the snapshot's block, so a restart resumes the seed.
+//! A marker in the datadir records the snapshot's block, so a restart resumes the seed. Until the
+//! install is done, the snapshot's manifest is kept in the datadir instead, so a restart finishes
+//! that snapshot: reth's download keeps the files already in place that verify.
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -28,6 +31,12 @@ use serde::{Deserialize, Serialize};
 
 /// The marker's file name in the datadir.
 pub const MARKER: &str = "megarpc-snapshot.json";
+
+/// The manifest of the snapshot being installed, in the datadir until the install is done. Left
+/// empty, it stands for the configured snapshot, and the datadir's files that snapshot doesn't
+/// list are removed before it is installed, so a datadir holding part of another install can be
+/// finished.
+pub const PENDING: &str = "megarpc-snapshot-pending.json";
 
 /// Blocks of state history and transactions a pruned node keeps (reth's
 /// `MINIMUM_UNWIND_SAFE_DISTANCE`).
@@ -132,9 +141,55 @@ pub fn verify_state_root(datadir: &Path, block: u64) -> eyre::Result<B256> {
     Ok(root)
 }
 
+/// What [`bootstrap`] does with a datadir that has no marker.
+#[derive(Debug, PartialEq, Eq)]
+enum Install {
+    /// Nothing there yet: install the configured snapshot.
+    Fresh,
+    /// Finish installing the snapshot whose manifest is pending.
+    Resume,
+    /// Finish installing the configured snapshot over what is there (the pending file is empty).
+    Adopt,
+    /// A node of its own: leave it alone.
+    NotOurs,
+}
+
+fn install_state(datadir: &Path) -> eyre::Result<Install> {
+    let pending = datadir.join(PENDING);
+    match std::fs::read(&pending) {
+        Ok(raw) if raw.iter().all(u8::is_ascii_whitespace) => Ok(Install::Adopt),
+        Ok(_) => Ok(Install::Resume),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            Ok(if datadir.join("db").exists() { Install::NotOurs } else { Install::Fresh })
+        }
+        Err(e) => bail!("{}: {e}", pending.display()),
+    }
+}
+
+fn download_command(args: &[String]) -> eyre::Result<DownloadCommand<EthereumChainSpecParser>> {
+    DownloadCommand::try_parse_from(args).map_err(|e| eyre!("reth download {}: {e}", args[1..].join(" ")))
+}
+
+fn check_chain(chain_id: u64, spec: &ChainSpec) -> eyre::Result<()> {
+    if chain_id != spec.chain().id() {
+        bail!("the snapshot is chain {chain_id}'s, not {}'s", spec.chain().id());
+    }
+    Ok(())
+}
+
+/// Writes `path` whole or not at all, so a crash never leaves half a file for the next start.
+fn write_atomically(path: &Path, contents: &[u8]) -> eyre::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Prepares `exec.datadir` from the configured snapshot if it has no database yet, and returns
 /// the seed the indexer runs (also after a restart, until the store is indexing; the seed itself
-/// does nothing once it is). A datadir that already holds a node without a marker isn't touched.
+/// does nothing once it is). An install that stopped partway is finished, from the same snapshot,
+/// on the next start. A datadir that already holds a node without a marker isn't touched.
 pub async fn bootstrap(exec: &ExecutionConfig, spec: &Arc<ChainSpec>) -> eyre::Result<Option<SeedPlan>> {
     let Some(snapshot) = &exec.snapshot else { return Ok(None) };
     let datadir = &exec.datadir;
@@ -149,21 +204,50 @@ pub async fn bootstrap(exec: &ExecutionConfig, spec: &Arc<ChainSpec>) -> eyre::R
         }
         return Ok(Some(plan(spec, marker.block, marker.apply)));
     }
-    if datadir.join("db").exists() {
-        tracing::info!(datadir = %datadir.display(), "the datadir already holds a node: not starting it from a snapshot");
-        return Ok(None);
+    let pending = datadir.join(PENDING);
+    let install = install_state(datadir)?;
+    match install {
+        Install::NotOurs if exec.mode.is_pruned() => {
+            tracing::warn!(datadir = %datadir.display(),
+                "the datadir already holds a pruned node: not starting it from a snapshot, so it can be indexed \
+                 only from its earliest block. If it is a snapshot install that stopped partway, create an empty \
+                 {PENDING} in it to finish the install");
+            return Ok(None);
+        }
+        Install::NotOurs => {
+            tracing::info!(datadir = %datadir.display(), "the datadir already holds a node: not starting it from a snapshot");
+            return Ok(None);
+        }
+        Install::Resume => {
+            tracing::info!(datadir = %datadir.display(), "finishing the snapshot install that stopped partway");
+        }
+        Install::Fresh | Install::Adopt => {
+            // pinned, so a restart finishes this snapshot even once a newer one is listed
+            let (_, prepared) = download_command(&download_args(datadir, exec.mode, spec, snapshot)?)?.plan().await?;
+            check_chain(prepared.manifest.chain_id, spec)?;
+            std::fs::create_dir_all(datadir)?;
+            write_atomically(&pending, &serde_json::to_vec_pretty(&prepared.manifest)?)?;
+            let block = prepared.manifest.block;
+            if install == Install::Adopt {
+                tracing::info!(datadir = %datadir.display(), block,
+                    "finishing the datadir's install from the configured snapshot, removing files it doesn't list");
+            } else {
+                tracing::info!(datadir = %datadir.display(), mode = ?exec.mode, block, "starting the node from a snapshot");
+            }
+        }
     }
 
-    let args = download_args(datadir, exec.mode, spec, snapshot)?;
-    tracing::info!(datadir = %datadir.display(), mode = ?exec.mode, "starting the node from a snapshot");
-    let command = DownloadCommand::<EthereumChainSpecParser>::try_parse_from(&args)
-        .map_err(|e| eyre!("reth download {}: {e}", args[1..].join(" ")))?;
-    let prepared =
-        command.execute::<EthereumNode>().await?.ok_or_else(|| eyre!("the snapshot download installed nothing"))?;
-    let block = prepared.manifest.block;
-    if prepared.manifest.chain_id != spec.chain().id() {
-        bail!("the snapshot is chain {}'s, not {}'s", prepared.manifest.chain_id, spec.chain().id());
+    let pinned = SnapshotConfig { manifest: Some(pending.to_string_lossy().into_owned()), ..snapshot.clone() };
+    let mut args = download_args(datadir, exec.mode, spec, &pinned)?;
+    if install == Install::Adopt {
+        args.push("--prune-unlisted".to_owned());
     }
+    let prepared = download_command(&args)?
+        .execute::<EthereumNode>()
+        .await?
+        .ok_or_else(|| eyre!("the snapshot download installed nothing"))?;
+    let block = prepared.manifest.block;
+    check_chain(prepared.manifest.chain_id, spec)?;
 
     if snapshot.verify_state {
         tracing::info!(block, "recomputing the snapshot's state root (hours on mainnet)");
@@ -172,7 +256,9 @@ pub async fn bootstrap(exec: &ExecutionConfig, spec: &Arc<ChainSpec>) -> eyre::R
         tracing::info!(block, %root, "the snapshot's state matches its block's state root");
     }
     let marker = Marker { block, apply: exec.mode.is_pruned(), state_verified: snapshot.verify_state };
-    std::fs::write(&marker_path, serde_json::to_vec_pretty(&marker)?)?;
+    // the marker first: a datadir with neither file would pass for a node of its own
+    write_atomically(&marker_path, &serde_json::to_vec_pretty(&marker)?)?;
+    std::fs::remove_file(&pending)?;
     Ok(Some(plan(spec, block, marker.apply)))
 }
 
@@ -219,5 +305,37 @@ mod tests {
         // mainnet's seed checks receipts roots from Byzantium
         let p = plan(&MAINNET, 26_557_846, true);
         assert_eq!((p.byzantium, p.genesis), (4_370_000, MAINNET.genesis_hash()));
+    }
+
+    #[test]
+    fn a_datadir_without_a_marker_is_installed_resumed_or_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let datadir = dir.path().join("reth");
+        // not created yet, or created and empty
+        assert_eq!(install_state(&datadir).unwrap(), Install::Fresh);
+        std::fs::create_dir_all(&datadir).unwrap();
+        assert_eq!(install_state(&datadir).unwrap(), Install::Fresh);
+        // a database without a pending manifest is a node of its own
+        std::fs::create_dir(datadir.join("db")).unwrap();
+        assert_eq!(install_state(&datadir).unwrap(), Install::NotOurs);
+        // with one, an install that stopped partway
+        std::fs::write(datadir.join(PENDING), br#"{"block":1}"#).unwrap();
+        assert_eq!(install_state(&datadir).unwrap(), Install::Resume);
+        // with an empty one, an install to finish from the configured snapshot
+        std::fs::write(datadir.join(PENDING), b"\n").unwrap();
+        assert_eq!(install_state(&datadir).unwrap(), Install::Adopt);
+        std::fs::write(datadir.join(PENDING), b"").unwrap();
+        assert_eq!(install_state(&datadir).unwrap(), Install::Adopt);
+    }
+
+    #[test]
+    fn a_pending_manifest_is_installed_from_its_path() {
+        let dir = Path::new("/data/eth");
+        let pending = dir.join(PENDING).to_string_lossy().into_owned();
+        let pinned = SnapshotConfig { manifest: Some(pending.clone()), verify_state: true };
+        let mut args = download_args(dir, ExecutionMode::Minimal, &MAINNET, &pinned).unwrap();
+        assert!(args.join(" ").contains(&format!("--manifest-path {pending}")));
+        args.push("--prune-unlisted".to_owned());
+        DownloadCommand::<EthereumChainSpecParser>::try_parse_from(&args).unwrap();
     }
 }

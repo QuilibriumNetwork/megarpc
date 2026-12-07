@@ -81,6 +81,14 @@ impl<F: Family> Indexer<F> {
     {
         let head = self.unwind_to_node(ctx.provider()).await?;
         let resume = resume_point(ctx.provider(), &head)?;
+        let earliest = ctx.provider().earliest_block_number()?;
+        if resume.number + 1 < earliest {
+            eyre::bail!(
+                "the index needs the node's blocks from #{}, but the node keeps them only from #{earliest}: a pruned \
+                 node is indexed from the snapshot it was installed from (execution.snapshot), not from genesis",
+                resume.number + 1
+            );
+        }
         tracing::info!(chain = %self.family.chain_id(), block = resume.number, hash = %resume.hash,
             "indexer resuming");
         ctx.set_notifications_with_head(ExExHead::new(resume));

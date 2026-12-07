@@ -458,7 +458,7 @@ impl Deref for RawBuffer<'_> {
     #[inline]
     fn deref(&self) -> &[u8] {
         let start = self.buf_id as usize * self.ring.buf_len + self.offset;
-        unsafe { &(*self.ring.data.get())[start..start + self.len] }
+        unsafe { &(&*self.ring.data.get())[start..start + self.len] }
     }
 }
 
@@ -466,7 +466,7 @@ impl DerefMut for RawBuffer<'_> {
     #[inline]
     fn deref_mut(&mut self) -> &mut [u8] {
         let start = self.buf_id as usize * self.ring.buf_len + self.offset;
-        unsafe { &mut (*self.ring.data.get())[start..start + self.len] }
+        unsafe { &mut (&mut *self.ring.data.get())[start..start + self.len] }
     }
 }
 
@@ -591,7 +591,7 @@ impl<P: RecvMsgParser + Unpin + 'static> RecvMsgRingBuf for UserRecvMsgRingBuf<P
         debug_assert!(len <= self.inner.buf_len);
 
         let start = buf_id as usize * self.inner.buf_len;
-        let raw = &(*self.inner.data.get())[start..start + len];
+        let raw = &(&*self.inner.data.get())[start..start + len];
         let parsed = io_uring::types::RecvMsgOut::parse(raw, msghdr)
             .map_err(|()| io::Error::new(io::ErrorKind::InvalidData, "failed to parse recvmsg"))?;
         let addr = P::parse_address(parsed.name_data())?;
