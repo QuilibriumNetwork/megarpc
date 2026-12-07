@@ -1,0 +1,30 @@
+[package]
+name = "robust-provider"
+description = "Robust Provider: retries, timeouts and fallbacks for alloy providers (OpenZeppelin, vendored)"
+version = "1.0.2"
+authors = ["OpenZeppelin"]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+alloy = { workspace = true, features = ["std", "providers", "rpc-types", "pubsub", "json-rpc", "transports", "network", "reqwest", "reqwest-rustls-tls", "provider-ws"] }
+tokio = { workspace = true }
+backon = { workspace = true }
+tokio-stream = { workspace = true }
+thiserror = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true, optional = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+alloy = { workspace = true, features = ["node-bindings", "provider-ws"] }
+test-log = { workspace = true }
+
+[features]
+tracing = ["dep:tracing"]
+http-subscription = []
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

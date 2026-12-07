@@ -1,0 +1,27 @@
+[package]
+name = "megarpc-store"
+description = "megarpc storage: RocksDB current state + SQLite history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+alloy-primitives.workspace = true
+getrandom.workspace = true
+megarpc-types.workspace = true
+parking_lot.workspace = true
+postcard.workspace = true
+rocksdb.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true

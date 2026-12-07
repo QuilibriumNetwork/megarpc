@@ -1,0 +1,75 @@
+[package]
+name = "kaspa-consensus-core"
+description = "Kaspa consensus core"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+devnet-prealloc = []
+wasm32-sdk = []
+default = []
+
+[dependencies]
+arc-swap = { version = "1.6.0" }
+async-trait = { version = "0.1.88" }
+borsh = { version = "1.5.1", features = ["derive", "rc"], default-features = false }
+bitflags = { version = "2.9.4" }
+cfg-if = { version = "1.0.0" }
+faster-hex = { version = "0.10.1", default-features = false }
+futures-util = { version = "0.3.29", default-features = false, features = ["alloc"] }
+getrandom = { version = "0.2.10", features = ["js"] }
+itertools = { version = "0.13.0", default-features = false }
+js-sys = { version = "0.3.77", default-features = false }
+kaspa-addresses = { path = "../../crypto/addresses" }
+kaspa-core = { path = "../../core" }
+kaspa-hashes = { path = "../../crypto/hashes", features = ["mem_size"] }
+kaspa-math = { path = "../../math" }
+kaspa-smt = { path = "../../crypto/smt" }
+kaspa-merkle = { path = "../../crypto/merkle" }
+kaspa-muhash = { path = "../../crypto/muhash" }
+kaspa-txscript-errors = { path = "../../crypto/txscript/errors" }
+kaspa-utils = { path = "../../utils" }
+rand = { version = "0.8.5" }
+secp256k1 = { version = "0.29.0", features = ["global-context", "rand-std", "serde"] }
+serde-value = { version = "0.7.0" }
+serde-wasm-bindgen = { version = "0.6.1" }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+serde_json = { version = "1.0.107" }
+smallvec = { version = "1.11.1", features = ["serde", "const_generics"] }
+thiserror = { version = "2.0.18", default-features = false }
+wasm-bindgen = { version = "0.2.100", default-features = false }
+workflow-core = { version = "0.18.0" }
+workflow-log = { version = "0.18.0" }
+workflow-serializer = { version = "0.18.0" }
+workflow-wasm = { version = "0.18.0" }
+
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false }
+bincode = { version = "1.3.3", default-features = false }
+serde_yaml = "0.9"
+toml = { version = "0.8.8" }
+wasm-bindgen-test = { version = "0.3.50" }
+web-sys = { version = "0.3.77" }
+
+[[bench]]
+name = "serde_benchmark"
+harness = false
+
+[[bench]]
+name = "tx_id_bench"
+harness = false
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

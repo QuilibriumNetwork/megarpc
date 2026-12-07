@@ -1,0 +1,60 @@
+# Mantle mainnet, archive, executed from an anchor block with Mantle's rules (OP's forks, MNT as
+# the gas token, the token ratio, BVM_ETH, Mantle's fees): the chain's head and its blocks from
+# Mantle's RPCs.
+#
+#   cargo run --release -p megarpc -- -config configs/mantle.yaml
+#
+# The node starts from the state of a block from Skadi (84,073,844) on, as Mantle's own reth does:
+# `state_block` names it, and `state_dump` holds its state for the first start, as op-reth's
+# `init-state` takes it (a JSON line with the state root, then one per account; zstd-compressed
+# or not). Mantle publishes reth datadirs rather than dumps, so the dump is exported from one
+# (its state at its head, which then is the anchor). Its root is checked against the anchor's
+# header, which the node reads from the head RPCs once and keeps in its datadir.
+#
+# megarpc's history through the anchor (Mantle v1's blocks, then v2's from its migration at block
+# 61,171,946) comes from the legacy import, from archive RPCs (rpc.mantle.xyz serves the whole
+# chain), each block checked against its header.
+
+chains:
+  - chain_id: 5000
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/mantle/reth
+      mode: archive
+      p2p_port: 30303
+      state_block: 100000000
+      state_dump: /data/megarpc/mantle/state-100000000.jsonl.zst
+      legacy:
+        rpcs:
+          - https://rpc.mantle.xyz
+        batch: 20
+        concurrency: 4
+      head:
+        source: rpc_follow
+        rpcs:
+          - https://rpc.mantle.xyz
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/mantle/rocksdb
+  sqlite:
+    path: /data/megarpc/mantle/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

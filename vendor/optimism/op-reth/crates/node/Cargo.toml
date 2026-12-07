@@ -1,0 +1,261 @@
+[package]
+name = "reth-optimism-node"
+version = "2.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+homepage = "https://paradigmxyz.github.io/reth"
+repository = "https://github.com/paradigmxyz/reth"
+publish = false
+description = "op-reth's node (megarpc: on reth v2.11, without flashblocks and the proofs ExEx)"
+
+[dependencies]
+# reth
+reth-chainspec.workspace = true
+## ensure secp256k1 recovery with rayon support is activated
+reth-primitives-traits = { workspace = true, features = ["secp256k1", "rayon"] }
+reth-basic-payload-builder.workspace = true
+reth-payload-builder.workspace = true
+reth-consensus.workspace = true
+reth-node-api.workspace = true
+reth-node-builder.workspace = true
+reth-tracing.workspace = true
+reth-provider.workspace = true
+reth-transaction-pool.workspace = true
+reth-network.workspace = true
+reth-evm.workspace = true
+reth-rpc-server-types.workspace = true
+reth-tasks.workspace = true
+reth-trie-common.workspace = true
+reth-node-core.workspace = true
+reth-rpc-engine-api.workspace = true
+
+reth-rpc-api.workspace = true
+reth-rpc-builder.workspace = true
+reth-db.workspace = true
+reth-db-api.workspace = true
+reth-chain-state.workspace = true
+reth-metrics.workspace = true
+metrics.workspace = true
+
+# op-reth
+reth-optimism-payload-builder.workspace = true
+reth-optimism-evm = { workspace = true, features = ["std", "rpc"] }
+reth-optimism-rpc.workspace = true
+reth-optimism-storage.workspace = true
+reth-optimism-txpool.workspace = true
+reth-optimism-chainspec.workspace = true
+reth-optimism-consensus = { workspace = true, features = ["std"] }
+reth-optimism-forks.workspace = true
+reth-optimism-primitives = { workspace = true, features = [
+  "serde",
+  "serde-bincode-compat",
+  "reth-codec",
+] }
+
+op-revm.workspace = true
+# megarpc: evm2 replaces revm
+evm2.workspace = true
+
+# ethereum
+alloy-primitives.workspace = true
+op-alloy-consensus.workspace = true
+op-alloy-rpc-types-engine.workspace = true
+alloy-rpc-types-engine.workspace = true
+alloy-rpc-types-eth.workspace = true
+alloy-consensus.workspace = true
+
+# async
+tokio.workspace = true
+
+# misc
+clap.workspace = true
+serde.workspace = true
+eyre.workspace = true
+url.workspace = true
+op-alloy-network.workspace = true
+futures-util.workspace = true
+
+# test-utils dependencies
+reth-e2e-test-utils = { workspace = true, optional = true }
+alloy-genesis = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+alloy-eips.workspace = true
+reth-optimism-node = { workspace = true, features = ["test-utils"] }
+reth-db = { workspace = true, features = ["test-utils"] }
+reth-db-common.workspace = true
+reth-node-builder = { workspace = true, features = ["test-utils"] }
+reth-provider = { workspace = true, features = ["test-utils"] }
+reth-payload-util.workspace = true
+reth-rpc.workspace = true
+reth-rpc-eth-api.workspace = true
+reth-rpc-eth-types.workspace = true
+reth-stages-types.workspace = true
+reth-storage-overlay.workspace = true
+reth-trie-db.workspace = true
+
+alloy-network.workspace = true
+alloy-op-evm.workspace = true
+alloy-op-hardforks.workspace = true
+alloy-rlp.workspace = true
+alloy-rpc-types-trace.workspace = true
+alloy-rpc-types-admin.workspace = true
+alloy-signer-local.workspace = true
+futures.workspace = true
+jsonrpsee.workspace = true
+metrics-util = { workspace = true, features = ["debugging"] }
+# Fatal-signal handler in tests/it/crash_backtrace.rs.
+libc.workspace = true
+op-alloy-network.workspace = true
+
+[features]
+default = ["reth-codec"]
+asm-keccak = [
+  "alloy-primitives/asm-keccak",
+  "reth-optimism-node/asm-keccak",
+  "reth-node-core/asm-keccak",
+]
+keccak-cache-global = [
+  "alloy-primitives/keccak-cache-global",
+  "reth-node-core/keccak-cache-global",
+  "reth-optimism-node/keccak-cache-global",
+]
+js-tracer = [
+  "reth-node-builder/js-tracer",
+  "reth-optimism-node/js-tracer",
+  "reth-rpc/js-tracer",
+  "reth-rpc-eth-types/js-tracer",
+]
+test-utils = [
+	"reth-codec",
+	"reth-e2e-test-utils",
+	"alloy-genesis",
+	"serde_json",
+	"reth-node-builder/test-utils",
+	"reth-chainspec/test-utils",
+	# `utils.rs` builds OP Sepolia / OP Mainnet specs, which live behind this feature.
+	"reth-optimism-chainspec/superchain-configs",
+	"reth-consensus/test-utils",
+	"reth-evm/test-utils",
+	"reth-network/test-utils",
+	"reth-payload-builder/test-utils",
+	"reth-db/test-utils",
+	"reth-provider/test-utils",
+	"reth-transaction-pool/test-utils",
+	"reth-optimism-node/test-utils",
+	"reth-optimism-primitives/arbitrary",
+	"reth-primitives-traits/test-utils",
+	"reth-trie-common/test-utils",
+	"reth-trie-db/test-utils",
+	"reth-stages-types/test-utils",
+	"reth-db-api/test-utils",
+	"reth-tasks/test-utils",
+	"reth-chain-state/test-utils"
+]
+reth-codec = ["reth-optimism-primitives/reth-codec"]
+
+[[test]]
+name = "e2e_testsuite"
+path = "tests/e2e-testsuite/main.rs"
+
+# Upstream's workspace lints (megarpc: copied, as the crate is outside OP's workspace).
+[lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+unnameable_types = "warn"
+rust_2024_incompatible_pat = "warn"
+
+[lints.rustdoc]
+all = "warn"
+
+[lints.clippy]
+# warn-level lints
+all = { level = "warn", priority = -1 }
+borrow_as_ptr = "warn"
+branches_sharing_code = "warn"
+clear_with_drain = "warn"
+cloned_instead_of_copied = "warn"
+collection_is_never_read = "warn"
+dbg_macro = "warn"
+derive_partial_eq_without_eq = "warn"
+double_must_use = "allow"
+redundant_field_names = "allow"
+doc_markdown = "warn"
+empty_line_after_doc_comments = "warn"
+empty_line_after_outer_attr = "warn"
+enum_glob_use = "warn"
+equatable_if_let = "warn"
+explicit_into_iter_loop = "warn"
+explicit_iter_loop = "warn"
+flat_map_option = "warn"
+from_iter_instead_of_collect = "warn"
+if_not_else = "warn"
+if_then_some_else_none = "warn"
+implicit_clone = "warn"
+imprecise_flops = "warn"
+iter_on_empty_collections = "warn"
+iter_on_single_items = "warn"
+iter_with_drain = "warn"
+iter_without_into_iter = "warn"
+large_stack_frames = "warn"
+manual_assert = "warn"
+manual_clamp = "warn"
+manual_is_variant_and = "warn"
+manual_string_new = "warn"
+match_same_arms = "warn"
+missing_const_for_fn = "warn"
+mutex_integer = "warn"
+naive_bytecount = "warn"
+needless_bitwise_bool = "warn"
+needless_continue = "warn"
+needless_for_each = "warn"
+needless_pass_by_ref_mut = "warn"
+nonstandard_macro_braces = "warn"
+option_as_ref_cloned = "warn"
+option_if_let_else = "warn"
+or_fun_call = "warn"
+path_buf_push_overwrite = "warn"
+read_zero_byte_vec = "warn"
+redundant_clone = "warn"
+redundant_else = "warn"
+single_char_pattern = "warn"
+string_lit_as_bytes = "warn"
+string_lit_chars_any = "warn"
+suboptimal_flops = "warn"
+suspicious_operation_groupings = "warn"
+trailing_empty_array = "warn"
+trait_duplication_in_bounds = "warn"
+transmute_undefined_repr = "warn"
+trivial_regex = "warn"
+tuple_array_conversions = "warn"
+type_repetition_in_bounds = "warn"
+uninhabited_references = "warn"
+unnecessary_self_imports = "warn"
+unnecessary_struct_initialization = "warn"
+unnested_or_patterns = "warn"
+unused_peekable = "warn"
+unused_rounding = "warn"
+use_self = "warn"
+useless_let_if_seq = "warn"
+while_float = "warn"
+zero_sized_map_values = "warn"
+
+# allow-level lints
+as_ptr_cast_mut = "allow"
+cognitive_complexity = "allow"
+debug_assert_with_mut_call = "allow"
+# Enabled per module where the system clock is banned; see `clippy.toml`.
+disallowed_methods = "allow"
+fallible_impl_from = "allow"
+future_not_send = "allow"
+needless_collect = "allow"
+non_send_fields_in_send_ty = "allow"
+redundant_pub_crate = "allow"
+result_large_err = "allow"
+significant_drop_in_scrutinee = "allow"
+significant_drop_tightening = "allow"
+too_long_first_doc_paragraph = "allow"

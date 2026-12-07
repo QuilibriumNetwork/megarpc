@@ -1,0 +1,44 @@
+# Monad mainnet, archive, executed from genesis with monad v0.16.7's rules (category-labs, GPL-3.0):
+# the finalized chain's blocks from the chain's RPCs, which the engine checks against each header
+# (from TEN, MIP-8's paged state root is checked separately), so the RPCs are trusted only for
+# which blocks are final.
+#
+#   cargo run --release -p megarpc -- -config configs/monad.yaml
+
+chains:
+  - chain_id: 143
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/monad/reth
+      mode: archive
+      p2p_port: 30325
+      head:
+        source: rpc_follow
+        rpcs:
+          - https://rpc.monad.xyz
+          - https://rpc-mainnet.monadinfra.com
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/monad/rocksdb
+  sqlite:
+    path: /data/megarpc/monad/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

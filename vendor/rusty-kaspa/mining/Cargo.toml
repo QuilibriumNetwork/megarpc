@@ -1,0 +1,50 @@
+[package]
+name = "kaspa-mining"
+description = "Kaspa mining"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[dependencies]
+kaspa-addresses = { path = "../crypto/addresses" }
+kaspa-consensus-core = { path = "../consensus/core" }
+kaspa-consensusmanager = { path = "../components/consensusmanager" }
+kaspa-core = { path = "../core" }
+kaspa-hashes = { path = "../crypto/hashes" }
+kaspa-mining-errors = { path = "errors" }
+kaspa-muhash = { path = "../crypto/muhash" }
+kaspa-txscript = { path = "../crypto/txscript" }
+kaspa-utils = { path = "../utils" }
+futures-util = { version = "0.3.29", default-features = false, features = ["alloc"] }
+itertools = { version = "0.13.0", default-features = false }
+log = { version = "0.4.20", default-features = false }
+parking_lot = { version = "0.12.1" }
+rand = { version = "0.8.5" }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+smallvec = { version = "1.11.1", features = ["serde", "const_generics"] }
+sweep-bptree = "0.4.1"
+thiserror = { version = "2.0.18", default-features = false }
+tokio = { version = "1.42.1", features = ["sync", "rt-multi-thread", "macros", "signal"] }
+
+[dev-dependencies]
+kaspa-txscript = { path = "../crypto/txscript" }
+criterion = { version = "0.5.1", default-features = false }
+secp256k1 = { version = "0.29.0", features = ["global-context", "rand-std", "serde"] }
+
+[[bench]]
+name = "bench"
+harness = false
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

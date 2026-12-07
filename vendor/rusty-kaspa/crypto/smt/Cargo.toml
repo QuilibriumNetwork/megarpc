@@ -1,0 +1,36 @@
+[package]
+name = "kaspa-smt"
+description = "256-bit Sparse Merkle Tree for Kaspa"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+default = ["std"]
+std = []
+test-utils = ["std"]
+
+[dependencies]
+kaspa-hashes = { path = "../hashes", features = ["zerocopy"] }
+thiserror = { version = "2.0.18", default-features = false }
+zerocopy = { version = "0.8", features = ["derive"] }
+
+[build-dependencies]
+blake3 = { version = "1.8.3", default-features = false, features = ["pure"] }
+
+[dev-dependencies]
+rand = { version = "0.8.5" }
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

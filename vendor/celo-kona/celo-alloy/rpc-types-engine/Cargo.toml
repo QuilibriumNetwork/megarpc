@@ -1,0 +1,32 @@
+[package]
+name = "celo-alloy-rpc-types-engine"
+description = "Celo RPC types for the `engine` namespace"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# Workspace
+celo-alloy-consensus = { workspace = true, features = ["k256"] }
+
+# Alloy
+alloy-eips.workspace = true
+alloy-consensus = { workspace = true, optional = true }
+
+# OP Alloy
+op-alloy-rpc-types-engine.workspace = true
+
+[dev-dependencies]
+alloy-consensus.workspace = true
+alloy-primitives.workspace = true
+
+[features]
+default = ["std", "serde"]
+std = ["op-alloy-rpc-types-engine/std"]
+serde = ["op-alloy-rpc-types-engine/serde"]
+k256 = ["alloy-consensus/k256"]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

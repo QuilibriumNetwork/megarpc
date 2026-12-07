@@ -1,0 +1,24 @@
+[package]
+name = "megarpc-index"
+description = "megarpc indexing: token transfers, balance deltas, reconciliation and the apply/revert pipeline"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+alloy-primitives.workspace = true
+async-trait.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+parking_lot.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

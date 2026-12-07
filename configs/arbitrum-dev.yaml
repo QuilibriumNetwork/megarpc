@@ -1,0 +1,40 @@
+# Local development: Nitro's dev chain (412346) produced in-process by megarpc's Arbitrum node,
+# ArbOS 6 initialized as Nitro does a new chain, owned by and funding the first test key's
+# account (0xf39F…2266). Every second the node makes a block from a message — a transfer from
+# that account, or every fifth block an ETH deposit through the delayed inbox — and its engine
+# checks each one as it inserts it.
+#
+#   cargo run -p megarpc -- -config configs/arbitrum-dev.yaml
+
+chains:
+  - chain_id: 412346
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: ./data/arbitrum-dev/reth
+      head:
+        source: dev
+
+storage:
+  pebble:
+    data_dir: ./data/arbitrum-dev/rocksdb
+  sqlite:
+    path: ./data/arbitrum-dev/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: "127.0.0.1:9090"
+  rest:
+    enabled: true
+    address: "127.0.0.1:8080"
+  jsonrpc:
+    enabled: true
+    address: "127.0.0.1:8545"
+  graphql:
+    enabled: true
+    address: "127.0.0.1:8547"
+
+log:
+  level: info
+  format: text

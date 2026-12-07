@@ -1,0 +1,50 @@
+[package]
+name = "megarpc-chain-eth"
+description = "The Ethereum family: an embedded reth Ethereum node feeding megarpc's indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-lightclient.workspace = true
+megarpc-node-core.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+reth-ethereum = { workspace = true, features = ["full", "node", "cli"] }
+reth-cli-commands.workspace = true
+alloy-primitives.workspace = true
+clap.workspace = true
+serde = { workspace = true, features = ["derive"] }
+reth-rpc-builder.workspace = true
+alloy-eips.workspace = true
+evm2.workspace = true
+alloy-rpc-types-eth.workspace = true
+serde_json.workspace = true
+
+eyre.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+megarpc-api.workspace = true
+megarpc-ids.workspace = true
+megarpc-private.workspace = true
+megarpc-private-client = { workspace = true, features = ["native"] }
+reth-e2e-test-utils.workspace = true
+reth-ethereum = { workspace = true, features = ["full", "node", "test-utils"] }
+alloy-network.workspace = true
+alloy-primitives.workspace = true
+alloy-rpc-types-eth.workspace = true
+alloy-signer-local.workspace = true
+alloy-sol-types.workspace = true
+tempfile.workspace = true
+alloy-provider.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }

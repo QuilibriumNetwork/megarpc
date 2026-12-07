@@ -1,0 +1,35 @@
+[package]
+name = "kaspa-consensusmanager"
+description = "Kaspa consensus library"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[dependencies]
+duration-string = { version = "0.4.0" }
+futures-util = { version = "0.3.29", default-features = false, features = ["alloc"] }
+futures = { version = "0.3.29" }
+itertools = { version = "0.13.0", default-features = false }
+kaspa-addresses = { path = "../../crypto/addresses" }
+kaspa-consensus-core = { path = "../../consensus/core" }
+kaspa-consensus-notify = { path = "../../consensus/notify" }
+kaspa-core = { path = "../../core" }
+kaspa-utils = { path = "../../utils", features = ["sync"] }
+log = { version = "0.4.20", default-features = false }
+parking_lot = { version = "0.12.1" }
+rand = { version = "0.8.5" }
+tokio = { version = "1.42.1", features = ["sync"] }
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

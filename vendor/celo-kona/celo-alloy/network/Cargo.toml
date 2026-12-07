@@ -1,0 +1,41 @@
+[package]
+name = "celo-alloy-network"
+description = "Celo blockchain RPC behavior abstraction"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# Workspace
+celo-alloy-consensus.workspace = true
+celo-alloy-rpc-types = { workspace = true, features = ["std"] }
+
+# Alloy
+alloy-consensus.workspace = true
+alloy-network.workspace = true
+alloy-primitives.workspace = true
+alloy-provider.workspace = true
+alloy-rpc-types-eth.workspace = true
+alloy-transport.workspace = true
+
+[dev-dependencies]
+# `reqwest` gives the example an HTTP transport for `connect`.
+alloy-provider = { workspace = true, features = ["reqwest"] }
+alloy-signer-local.workspace = true
+celo-alloy-consensus = { workspace = true, features = ["k256"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[features]
+std = [
+    "celo-alloy-consensus/std",
+    "celo-alloy-rpc-types/std"
+]
+serde = [
+    "celo-alloy-consensus/serde",
+    "celo-alloy-rpc-types/serde"
+]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

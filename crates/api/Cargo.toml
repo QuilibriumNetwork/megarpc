@@ -1,0 +1,43 @@
+[package]
+name = "megarpc-api"
+description = "megarpc's gRPC, REST, JSON-RPC and GraphQL APIs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+alloy-primitives.workspace = true
+alloy-sol-types.workspace = true
+async-graphql.workspace = true
+async-graphql-axum.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+futures.workspace = true
+megarpc-config.workspace = true
+megarpc-ids.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+prost.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+tonic-reflection.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+tonic-prost-build.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile.workspace = true
+tower = { workspace = true, features = ["util"] }

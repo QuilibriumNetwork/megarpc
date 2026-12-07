@@ -1,0 +1,63 @@
+[package]
+name = "base-consensus-rpc"
+description = "RPC Types and Client for Base"
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# Workspace
+base-consensus-gossip.workspace = true
+base-consensus-engine.workspace = true
+base-consensus-safedb.workspace = true
+base-upgrade-signal.workspace = true
+base-protocol = { workspace = true, features = ["serde", "std"] }
+base-common-genesis = { workspace = true, features = ["serde", "std"] }
+
+# Base Alloy
+base-common-rpc-types-engine = { workspace = true, features = ["serde", "std"] }
+
+# Alloy
+alloy-eips = { workspace = true, features = ["serde", "std"] }
+alloy-primitives = { workspace = true, features = ["map", "rlp", "serde", "std"] }
+
+# Misc
+url.workspace = true
+ipnet.workspace = true
+backon = { workspace = true, features = ["tokio-sleep"] } # megarpc: base/base uses backon's defaults
+libp2p.workspace = true
+async-trait.workspace = true
+serde = { workspace = true, features = ["std"] }
+tokio = { workspace = true, features = ["time"] }
+tracing = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }
+
+# RPC
+getrandom = { workspace = true, features = ["wasm_js"] }
+jsonrpsee = { workspace = true, features = ["macros", "server"] }
+
+[dev-dependencies]
+rstest.workspace = true
+mockall.workspace = true
+serde_json = { workspace = true, features = ["std"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+
+[features]
+default = []
+reqwest = [ "client" ]
+client = [
+	"jsonrpsee/async-client",
+	"jsonrpsee/client",
+	"jsonrpsee/http-client",
+]
+metrics = [
+	"base-consensus-engine/metrics",
+	"base-consensus-gossip/metrics",
+	"base-upgrade-signal/metrics",
+	"libp2p/metrics",
+]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

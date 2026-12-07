@@ -1,0 +1,55 @@
+# Local development of private queries: reth's dev chain (chain 1337), mined in-process when a
+# transaction arrives, with megarpc's private query endpoint on 127.0.0.1:8549.
+#
+#   cargo run -p megarpc -- -config configs/dev-private.yaml
+#
+# The endpoint writes the ML-DSA-65 key clients pin to ./data/dev-private/private/verifying.key.
+# Tokens are issued under the API key below; issuance epochs close every 2 seconds here (minutes
+# in production) so a client can prove its tokens right away. The packages/megarpc-private
+# examples and smoke test run against this.
+#
+# The endpoint speaks plain HTTP to clients on this machine: the examples connect directly (no
+# anonymity, `allowDirect`). In production clients reach it through an anonymous network.
+
+chains:
+  - chain_id: 1337
+    enabled: true
+    execution:
+      datadir: ./data/dev-private/reth
+      head:
+        source: dev
+      rpc:
+        http: 127.0.0.1:18545
+    private:
+      accounts: true
+      holdings: true
+
+storage:
+  pebble:
+    data_dir: ./data/dev-private/rocksdb
+  sqlite:
+    path: ./data/dev-private/megarpc.db
+
+api:
+  grpc:
+    enabled: false
+  rest:
+    enabled: false
+  jsonrpc:
+    enabled: true
+    address: "127.0.0.1:8545"
+  graphql:
+    enabled: false
+
+private:
+  enabled: true
+  address: "127.0.0.1:8549"
+  data_dir: ./data/dev-private/private
+  issuance:
+    api_keys: ["dev-key"]
+    batch: 16
+    epoch: 2s
+
+log:
+  level: info
+  format: console

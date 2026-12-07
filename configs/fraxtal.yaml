@@ -1,0 +1,44 @@
+# Fraxtal mainnet, archive, executed from genesis with Fraxtal's rules (OP's, with the state
+# migrations at its Granite, Holocene and Isthmus activation blocks): blocks from Fraxtal's
+# execution peers, the chain's head from Fraxtal's RPC. For derivation from Ethereum (kona in
+# process), set head.source to native with an execution.l1 section (a co-deployed Ethereum
+# chain_id, or rpc and beacon URLs).
+#
+#   cargo run --release -p megarpc -- -config configs/fraxtal.yaml
+
+chains:
+  - chain_id: 252
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/fraxtal/reth
+      mode: archive
+      p2p_port: 30303
+      head:
+        source: rpc_follow
+        rpcs:
+          - https://rpc.frax.com
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/fraxtal/rocksdb
+  sqlite:
+    path: /data/megarpc/fraxtal/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

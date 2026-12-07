@@ -1,0 +1,29 @@
+[package]
+name = "base-common-eip8130"
+description = "Engine-neutral EIP-8130 gas schedule, intrinsic gas, and nonce-manager slot derivation"
+
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# alloy
+alloy-primitives.workspace = true
+
+# base
+base-common-consensus = { workspace = true, default-features = false }
+
+# misc
+thiserror.workspace = true
+
+[dev-dependencies]
+alloy-sol-types = { package = "alloy-sol-types-161", path = "../../alloy-sol-1.6.1/alloy-sol-types", default-features = false } # megarpc: base/base's lockfile's (1.6.1), beside the workspace's 1.7.x
+
+[features]
+default = [ "std" ]
+std = [ "alloy-primitives/std", "base-common-consensus/std", "thiserror/std" ]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

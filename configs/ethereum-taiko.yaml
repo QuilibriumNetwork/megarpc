@@ -1,0 +1,84 @@
+# Ethereum mainnet and Taiko mainnet in one process, Taiko kept at its tip
+# by Taiko's own driver running in process:
+#
+# - its node syncs to the L2 block Taiko's Inbox records as finalized, read
+#   from the embedded Ethereum node's own state at its (light-client
+#   verified) finalized block, fetching everything below it from Taiko
+#   peers;
+# - from there it derives each block proposed on Ethereum since: the
+#   Inbox's events from the Ethereum node, the blobs from the beacon API
+#   below (checked against their versioned hashes, so the API needn't be
+#   trusted; since Fulu it must be a supernode or semi-supernode);
+# - and it imports the blocks Taiko's sequencers gossip before proposing
+#   them (preconfirmations), which the next proposal confirms or reorgs.
+#
+# Set the Ethereum checkpoint before the first start (see mainnet.yaml).
+#
+#   cargo run --release -p megarpc -- -config configs/ethereum-taiko.yaml
+
+chains:
+  - chain_id: 1
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/eth/reth
+      mode: archive
+      era:
+        enabled: true
+      p2p_port: 30303
+      threads: 8
+      head:
+        source: helios
+        beacon_rpcs:
+          - https://lodestar-mainnet.chainsafe.io
+        checkpoint: "0x0000000000000000000000000000000000000000000000000000000000000000"
+        rpcs:
+          - https://ethereum-rpc.publicnode.com
+        fallback: rpc_follow
+  - chain_id: 167000
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/taiko/reth
+      mode: archive
+      p2p_port: 30323
+      threads: 4
+      l1:
+        chain_id: 1
+        beacon: https://ethereum-beacon-api.publicnode.com
+        # For blobs the beacon node no longer has (it keeps ~18 days), e.g.
+        # after a long outage: a server answering `GET blobs/<versioned hash>`
+        # with the blob's data and commitment (taiko-client's --blob.server).
+        # blob_server: https://blobs.example
+      head:
+        source: native
+      # Preconfirmation gossip: libp2p on TCP and discv5 on UDP, both on port
+      # p2p_port + 2 (30325). Without `advertise` the node dials Taiko's
+      # bootnodes but isn't dialable itself.
+      preconf:
+        enabled: true
+        # advertise: 203.0.113.7:30325
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/rocksdb
+  sqlite:
+    path: /data/megarpc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

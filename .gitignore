@@ -1,0 +1,38 @@
+# Build output
+/target
+**/*.rs.bk
+
+# Node and index state: the example configs keep reth datadirs, RocksDB and
+# SQLite under ./data; databases can also be pointed elsewhere.
+/data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Run logs and profiles
+*.log
+perf.data*
+flamegraph*.svg
+*.profraw
+lcov.info
+
+# tools/go-export: its binary, and goldens written in place (the copy the
+# tests use is crates/api/tests/fixtures/go-goldens.json)
+/tools/go-export/go-export
+/tools/go-export/go-goldens.json
+
+# Local configs and secrets (RPC and beacon URLs often carry API keys)
+.env
+.env.*
+configs/*.local.yaml
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+.claude/settings.local.json

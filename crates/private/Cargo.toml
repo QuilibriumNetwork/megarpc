@@ -1,0 +1,62 @@
+[package]
+name = "megarpc-private"
+description = "megarpc's private query endpoint: PIR tables, anonymous tokens and registrations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# A private endpoint over a simulated node, for other crates' tests.
+testing = ["dep:tempfile"]
+
+[dependencies]
+alloy-primitives.workspace = true
+alloy-sol-types.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+bytemuck = "1.25.2"
+bytes.workspace = true
+getrandom.workspace = true
+megarpc-config.workspace = true
+megarpc-private-proto.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+parking_lot.workspace = true
+postcard.workspace = true
+rusqlite = { workspace = true, features = ["fallible_uint"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, features = ["std"] }
+thiserror.workspace = true
+tokio.workspace = true
+tower-http = { workspace = true, features = ["cors"] }
+tracing.workspace = true
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+megarpc-ids.workspace = true
+megarpc-private-client = { workspace = true, features = ["native"] }
+serde_json.workspace = true
+rand = { workspace = true, features = ["std_rng"] }
+tempfile.workspace = true
+
+[[bench]]
+name = "table"
+harness = false
+
+[[example]]
+name = "test-endpoint"
+required-features = ["testing"]
+
+[[test]]
+name = "cors"
+required-features = ["testing"]
+
+[[test]]
+name = "restart"
+required-features = ["testing"]

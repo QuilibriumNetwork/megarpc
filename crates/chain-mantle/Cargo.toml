@@ -1,0 +1,108 @@
+[package]
+name = "megarpc-chain-mantle"
+description = "Mantle: OP's executor (ported to evm2) with Mantle's rules (MNT gas, BVM_ETH, the token ratio, Arsia) from mantle-xyz/revm, mantle-v2 and mantle-xyz/reth (MIT), feeding megarpc's indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+op-revm.workspace = true
+reth-optimism-primitives = { workspace = true, features = ["serde", "reth-codec"] }
+alloy-op-evm.workspace = true
+alloy-op-hardforks.workspace = true
+alloy-hardforks.workspace = true
+evm2.workspace = true
+reth-evm.workspace = true
+reth-codecs.workspace = true
+reth-primitives-traits.workspace = true
+alloy-consensus = { workspace = true, features = ["serde", "k256"] }
+alloy-eips = { workspace = true, features = ["serde"] }
+alloy-primitives = { workspace = true, features = ["serde"] }
+alloy-rlp.workspace = true
+alloy-rpc-types-eth.workspace = true
+alloy-serde.workspace = true
+op-alloy = { workspace = true, features = ["consensus", "serde"] }
+bytes.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+reth-chainspec.workspace = true
+reth-consensus.workspace = true
+reth-consensus-common.workspace = true
+reth-execution-types.workspace = true
+reth-optimism-chainspec.workspace = true
+reth-optimism-consensus.workspace = true
+reth-optimism-forks.workspace = true
+reth-optimism-node.workspace = true
+reth-optimism-storage.workspace = true
+reth-optimism-txpool.workspace = true
+reth-optimism-rpc.workspace = true
+reth-optimism-payload-builder.workspace = true
+reth-node-api.workspace = true
+reth-node-builder.workspace = true
+reth-network.workspace = true
+reth-transaction-pool.workspace = true
+reth-rpc-convert.workspace = true
+reth-storage-errors.workspace = true
+reth-chain-state.workspace = true
+op-alloy-rpc-types.workspace = true
+op-alloy-rpc-types-engine.workspace = true
+alloy-rpc-types-engine.workspace = true
+alloy-genesis.workspace = true
+megarpc-node-core.workspace = true
+eyre.workspace = true
+reth-optimism-evm = { workspace = true, features = ["std", "rpc"] }
+reth-rpc-traits.workspace = true
+alloy-network.workspace = true
+megarpc-index.workspace = true
+megarpc-types.workspace = true
+megarpc-chain-op.workspace = true
+tracing.workspace = true
+serde_json.workspace = true
+megarpc-config.workspace = true
+megarpc-store.workspace = true
+reth-db.workspace = true
+reth-node-core.workspace = true
+reth-tasks.workspace = true
+reth-provider.workspace = true
+reth-rpc-builder.workspace = true
+tokio = { workspace = true, features = ["sync", "time", "rt"] }
+kona-genesis.workspace = true
+kona-registry.workspace = true
+kona-derive.workspace = true
+kona-protocol.workspace = true
+async-trait.workspace = true
+prost.workspace = true
+tonic = { workspace = true, features = ["channel", "tls-ring", "tls-webpki-roots"] }
+tonic-prost.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+alloy-signer.workspace = true
+alloy-signer-local.workspace = true
+tempfile.workspace = true
+reth-trie-common.workspace = true
+kona-derive = { workspace = true, features = ["test-utils"] }
+alloy-eips = { workspace = true, features = ["kzg"] }
+c-kzg.workspace = true
+kona-protocol.workspace = true
+kona-providers-alloy.workspace = true
+kona-providers-local.workspace = true
+op-alloy-network.workspace = true
+alloy-provider.workspace = true
+megarpc-chain-op.workspace = true
+reth-codecs.workspace = true
+zstd.workspace = true
+op-alloy-rpc-types.workspace = true
+megarpc-node-core.workspace = true
+alloy-rpc-types-eth = { workspace = true, features = ["serde"] }
+eyre.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tokio-stream.workspace = true
+alloy-consensus.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }

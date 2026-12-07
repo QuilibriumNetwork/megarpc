@@ -1,0 +1,54 @@
+# Celo mainnet, archive, executed from the Cel2 cutover (block 31,056,500) with Celo's rules
+# (OP's forks, CIP-64 fee currencies, token duality, the FeeHandler): blocks from Celo's execution
+# peers, the chain's head from Celo's RPCs.
+#
+#   cargo run --release -p megarpc -- -config configs/celo.yaml
+#
+# The node starts from the cutover's state: Celo L1's final state, which cLabs publishes at
+# https://celo.fsn1.your-objectstorage.com/l1-final-state.json.zst (16.4 GB, read compressed),
+# with the L2's accounts megarpc adds to it (the merged state's root is checked against the
+# cutover header's). Celo's history before the cutover (Celo L1's 31 million blocks) comes from
+# the legacy import: from a celo-blockchain node's freezer (its datadir's chaindata/ancient,
+# fastest), or from archive RPCs that serve Celo L1's blocks (forno answers about two blocks a
+# second at batch 2, so a local celo-blockchain archive node is the practical RPC).
+
+chains:
+  - chain_id: 42220
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/celo/reth
+      mode: archive
+      p2p_port: 30303
+      state_dump: /data/megarpc/celo/l1-final-state.json.zst
+      legacy:
+        freezer: /data/celo-l1/celo/chaindata/ancient
+        # or: rpcs: [http://127.0.0.1:8545]
+      head:
+        source: rpc_follow
+        rpcs:
+          - https://forno.celo.org
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/celo/rocksdb
+  sqlite:
+    path: /data/megarpc/celo/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

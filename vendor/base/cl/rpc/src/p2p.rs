@@ -1,0 +1,372 @@
+//! RPC Module to serve the P2P API.
+
+use std::{net::IpAddr, str::FromStr, time::Duration};
+
+use async_trait::async_trait;
+use backon::{ExponentialBuilder, Retryable};
+use base_consensus_gossip::{Metrics, P2pRpcRequest, PeerCount, PeerDump, PeerInfo, PeerStats};
+use ipnet::IpNet;
+use jsonrpsee::{
+    core::RpcResult,
+    types::{ErrorCode, ErrorObject},
+};
+use libp2p::PeerId;
+use tokio::sync::oneshot;
+
+use crate::{BaseP2PApiServer, net::P2pRpc};
+
+const PEER_STATE_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[async_trait]
+impl BaseP2PApiServer for P2pRpc {
+    async fn opp2p_self(&self) -> RpcResult<PeerInfo> {
+        Metrics::rpc_calls("opp2p_self").increment(1.0);
+        self.query(P2pRpcRequest::PeerInfo).await
+    }
+
+    async fn opp2p_peer_count(&self) -> RpcResult<PeerCount> {
+        Metrics::rpc_calls("opp2p_peerCount").increment(1.0);
+        let (connected_discovery, connected_gossip) = self.query(P2pRpcRequest::PeerCount).await?;
+        Ok(PeerCount { connected_discovery, connected_gossip })
+    }
+
+    async fn opp2p_peers(&self, connected: bool) -> RpcResult<PeerDump> {
+        Metrics::rpc_calls("opp2p_peers").increment(1.0);
+        self.query(|out| P2pRpcRequest::Peers { out, connected }).await
+    }
+
+    async fn opp2p_peer_stats(&self) -> RpcResult<PeerStats> {
+        self.query(P2pRpcRequest::PeerStats).await
+    }
+
+    async fn opp2p_discovery_table(&self) -> RpcResult<Vec<String>> {
+        Metrics::rpc_calls("opp2p_discoveryTable").increment(1.0);
+        self.query(P2pRpcRequest::DiscoveryTable).await
+    }
+
+    async fn opp2p_block_peer(&self, peer_id: String) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_blockPeer").increment(1.0);
+        let id = Self::parse_peer_id(&peer_id)?;
+        self.send(P2pRpcRequest::BlockPeer { id }).await
+    }
+
+    async fn opp2p_unblock_peer(&self, peer_id: String) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_unblockPeer").increment(1.0);
+        let id = Self::parse_peer_id(&peer_id)?;
+        self.send(P2pRpcRequest::UnblockPeer { id }).await
+    }
+
+    async fn opp2p_list_blocked_peers(&self) -> RpcResult<Vec<String>> {
+        Metrics::rpc_calls("opp2p_listBlockedPeers").increment(1.0);
+        let peers = self.query(P2pRpcRequest::ListBlockedPeers).await?;
+        Ok(peers.iter().map(ToString::to_string).collect())
+    }
+
+    async fn opp2p_block_addr(&self, address: IpAddr) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_blockAddr").increment(1.0);
+        self.send(P2pRpcRequest::BlockAddr { address }).await
+    }
+
+    async fn opp2p_unblock_addr(&self, address: IpAddr) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_unblockAddr").increment(1.0);
+        self.send(P2pRpcRequest::UnblockAddr { address }).await
+    }
+
+    async fn opp2p_list_blocked_addrs(&self) -> RpcResult<Vec<IpAddr>> {
+        Metrics::rpc_calls("opp2p_listBlockedAddrs").increment(1.0);
+        self.query(P2pRpcRequest::ListBlockedAddrs).await
+    }
+
+    async fn opp2p_block_subnet(&self, subnet: IpNet) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_blockSubnet").increment(1.0);
+        self.send(P2pRpcRequest::BlockSubnet { address: subnet }).await
+    }
+
+    async fn opp2p_unblock_subnet(&self, subnet: IpNet) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_unblockSubnet").increment(1.0);
+        self.send(P2pRpcRequest::UnblockSubnet { address: subnet }).await
+    }
+
+    async fn opp2p_list_blocked_subnets(&self) -> RpcResult<Vec<IpNet>> {
+        Metrics::rpc_calls("opp2p_listBlockedSubnets").increment(1.0);
+        self.query(P2pRpcRequest::ListBlockedSubnets).await
+    }
+
+    async fn opp2p_protect_peer(&self, id: String) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_protectPeer").increment(1.0);
+        let peer_id = Self::parse_peer_id(&id)?;
+        self.send(P2pRpcRequest::ProtectPeer { peer_id }).await
+    }
+
+    async fn opp2p_unprotect_peer(&self, id: String) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_unprotectPeer").increment(1.0);
+        let peer_id = Self::parse_peer_id(&id)?;
+        self.send(P2pRpcRequest::UnprotectPeer { peer_id }).await
+    }
+
+    async fn opp2p_connect_peer(&self, peer: String) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_connectPeer").increment(1.0);
+        self.connect_peer_with_backoff(
+            peer,
+            ExponentialBuilder::default().with_total_delay(Some(PEER_STATE_WAIT_TIMEOUT)),
+        )
+        .await
+    }
+
+    async fn opp2p_disconnect_peer(&self, peer_id: String) -> RpcResult<()> {
+        Metrics::rpc_calls("opp2p_disconnectPeer").increment(1.0);
+        self.disconnect_peer_with_backoff(
+            peer_id,
+            ExponentialBuilder::default().with_total_delay(Some(PEER_STATE_WAIT_TIMEOUT)),
+        )
+        .await
+    }
+}
+
+impl P2pRpc {
+    /// Sends `request` to the network actor.
+    async fn send(&self, request: P2pRpcRequest) -> RpcResult<()> {
+        self.sender.send(request).await.map_err(|_| ErrorObject::from(ErrorCode::InternalError))
+    }
+
+    /// Sends the request built around a reply channel and awaits the network actor's reply.
+    async fn query<T>(
+        &self,
+        request: impl FnOnce(oneshot::Sender<T>) -> P2pRpcRequest,
+    ) -> RpcResult<T> {
+        let (tx, rx) = oneshot::channel();
+        self.send(request(tx)).await?;
+        rx.await.map_err(|_| ErrorObject::from(ErrorCode::InternalError))
+    }
+
+    /// Parses a peer ID parameter, rejecting malformed input as invalid params.
+    fn parse_peer_id(peer_id: &str) -> RpcResult<PeerId> {
+        PeerId::from_str(peer_id).map_err(|_| ErrorObject::from(ErrorCode::InvalidParams))
+    }
+
+    /// Returns whether `peer_id` is among the currently connected peers.
+    async fn is_peer_connected(&self, peer_id: &PeerId) -> RpcResult<bool> {
+        let peers: PeerDump =
+            self.query(|out| P2pRpcRequest::Peers { out, connected: true }).await?;
+        Ok(peers.peers.contains_key(&peer_id.to_string()))
+    }
+
+    async fn connect_peer_with_backoff(
+        &self,
+        peer: String,
+        backoff: ExponentialBuilder,
+    ) -> RpcResult<()> {
+        let ma = libp2p::Multiaddr::from_str(&peer).map_err(|_| {
+            ErrorObject::borrowed(ErrorCode::InvalidParams.code(), "Invalid multiaddr", None)
+        })?;
+
+        let peer_id = ma
+            .iter()
+            .find_map(|component| match component {
+                libp2p::multiaddr::Protocol::P2p(peer_id) => Some(peer_id),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                ErrorObject::borrowed(
+                    ErrorCode::InvalidParams.code(),
+                    "Impossible to extract peer ID from multiaddr",
+                    None,
+                )
+            })?;
+
+        self.sender.send(P2pRpcRequest::ConnectPeer { address: ma }).await.map_err(|_| {
+            ErrorObject::borrowed(
+                ErrorCode::InternalError.code(),
+                "Failed to send connect peer request",
+                None,
+            )
+        })?;
+
+        // Return only once both peers are connected to each other, or fail after the backoff.
+        // InvalidParams = "not connected yet" (retryable); InternalError = channel failure (fatal).
+        let peer_connected = async || {
+            if self.is_peer_connected(&peer_id).await? {
+                Ok(())
+            } else {
+                Err(ErrorObject::borrowed(
+                    ErrorCode::InvalidParams.code(),
+                    "Peer not connected",
+                    None,
+                ))
+            }
+        };
+
+        peer_connected
+            .retry(backoff)
+            .when(|error| error.code() == ErrorCode::InvalidParams.code())
+            .await
+    }
+
+    async fn disconnect_peer_with_backoff(
+        &self,
+        peer_id: String,
+        backoff: ExponentialBuilder,
+    ) -> RpcResult<()> {
+        let peer_id = match peer_id.parse() {
+            Ok(id) => id,
+            Err(err) => {
+                warn!(target: "rpc", ?err, ?peer_id, "Failed to parse peer ID");
+                return Err(ErrorObject::from(ErrorCode::InvalidParams));
+            }
+        };
+
+        self.send(P2pRpcRequest::DisconnectPeer { peer_id }).await?;
+
+        // Return only once both peers are fully disconnected, or fail after the backoff.
+        // InvalidParams = "still connected" (retryable); InternalError = channel failure (fatal).
+        let peer_disconnected = async || {
+            if self.is_peer_connected(&peer_id).await? {
+                Err(ErrorObject::borrowed(
+                    ErrorCode::InvalidParams.code(),
+                    "Peers are still connected",
+                    None,
+                ))
+            } else {
+                Ok(())
+            }
+        };
+
+        peer_disconnected
+            .retry(backoff)
+            .when(|error| error.code() == ErrorCode::InvalidParams.code())
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::VecDeque,
+        str::FromStr,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+
+    use backon::ExponentialBuilder;
+    use base_consensus_gossip::{P2pRpcRequest, PeerDump, PeerInfo};
+    use tokio::sync::mpsc;
+
+    use crate::net::P2pRpc;
+
+    fn test_backoff() -> ExponentialBuilder {
+        ExponentialBuilder::default()
+            .with_min_delay(Duration::from_millis(1))
+            .with_total_delay(Some(Duration::from_millis(20)))
+    }
+
+    async fn respond_to_peer_state_requests(
+        mut requests: mpsc::Receiver<P2pRpcRequest>,
+        peer_id: libp2p::PeerId,
+        mut connected_states: VecDeque<bool>,
+        default_connected: bool,
+        attempts: Arc<AtomicUsize>,
+    ) {
+        while let Some(request) = requests.recv().await {
+            match request {
+                P2pRpcRequest::ConnectPeer { .. } | P2pRpcRequest::DisconnectPeer { .. } => {}
+                P2pRpcRequest::Peers { out, connected: true } => {
+                    attempts.fetch_add(1, Ordering::Relaxed);
+                    let connected = connected_states.pop_front().unwrap_or(default_connected);
+                    let mut dump = PeerDump::default();
+                    if connected {
+                        dump.total_connected = 1;
+                        dump.peers.insert(peer_id.to_string(), PeerInfo::default());
+                    }
+                    let _ = out.send(dump);
+                }
+                _ => panic!("unexpected p2p request"),
+            }
+        }
+    }
+
+    fn peer_multiaddr(peer_id: &libp2p::PeerId) -> String {
+        format!("/ip4/127.0.0.1/tcp/30303/p2p/{peer_id}")
+    }
+
+    #[tokio::test]
+    async fn connect_peer_waits_for_multiple_peer_state_responses() {
+        let (sender, requests) = mpsc::channel(8);
+        let rpc = P2pRpc::new(sender);
+        let peer_id = libp2p::PeerId::random();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let handler = tokio::spawn(respond_to_peer_state_requests(
+            requests,
+            peer_id,
+            VecDeque::from([false, false, true]),
+            false,
+            Arc::clone(&attempts),
+        ));
+
+        let result = rpc.connect_peer_with_backoff(peer_multiaddr(&peer_id), test_backoff()).await;
+
+        assert!(result.is_ok());
+        assert_eq!(attempts.load(Ordering::Relaxed), 3);
+        drop(rpc);
+        handler.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn disconnect_peer_waits_for_multiple_peer_state_responses() {
+        let (sender, requests) = mpsc::channel(8);
+        let rpc = P2pRpc::new(sender);
+        let peer_id = libp2p::PeerId::random();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let handler = tokio::spawn(respond_to_peer_state_requests(
+            requests,
+            peer_id,
+            VecDeque::from([true, true, false]),
+            true,
+            Arc::clone(&attempts),
+        ));
+
+        let result = rpc.disconnect_peer_with_backoff(peer_id.to_string(), test_backoff()).await;
+
+        assert!(result.is_ok());
+        assert_eq!(attempts.load(Ordering::Relaxed), 3);
+        drop(rpc);
+        handler.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn connect_peer_returns_error_after_timeout() {
+        let (sender, requests) = mpsc::channel(8);
+        let rpc = P2pRpc::new(sender);
+        let peer_id = libp2p::PeerId::random();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let handler = tokio::spawn(respond_to_peer_state_requests(
+            requests,
+            peer_id,
+            VecDeque::new(),
+            false,
+            Arc::clone(&attempts),
+        ));
+
+        let result = rpc.connect_peer_with_backoff(peer_multiaddr(&peer_id), test_backoff()).await;
+
+        let error = result.expect_err("an absent peer should eventually time out");
+        assert_eq!(error.message(), "Peer not connected");
+        assert!(attempts.load(Ordering::Relaxed) > 1);
+        drop(rpc);
+        handler.await.unwrap();
+    }
+
+    #[test]
+    fn test_parse_multiaddr_string() {
+        let ma = "/ip4/127.0.0.1/udt";
+        let multiaddr = libp2p::Multiaddr::from_str(ma).unwrap();
+        let components = multiaddr.iter().collect::<Vec<_>>();
+        assert_eq!(
+            components[0],
+            libp2p::multiaddr::Protocol::Ip4(std::net::Ipv4Addr::new(127, 0, 0, 1))
+        );
+        assert_eq!(components[1], libp2p::multiaddr::Protocol::Udt);
+    }
+}

@@ -1,0 +1,56 @@
+# Solana (mainnet-beta): Agave's validator in process (v4.4.1), non-voting, and megarpc's Geyser
+# plugin in it indexing token holdings into megarpc's holdings store.
+#
+# - The node joins through the cluster's gossip entrypoints (`bootnodes`, or Anza's public ones)
+#   and starts from a snapshot its known validators serve, checked against the genesis hash; it
+#   keeps the least ledger Agave allows (50M shreds) and none of Agave's account indexes. It
+#   needs what any Agave validator needs: hundreds of GB of RAM and fast NVMe disks on mainnet,
+#   and the OS tuning Anza documents (sysctl, file limits).
+# - Holdings: SPL Token and Token-2022 balances by owner, mints (decimals, Token-2022 names),
+#   Metaplex metadata (names; NFTs by token standard), from each rooted slot's account writes;
+#   SOL from the node's root bank. The snapshot's accounts are indexed at each start. No history
+#   or activity.
+# - A local RPC on 127.0.0.1 (`solana.rpc_port`, 8899, and its pubsub on the next port), out of
+#   gossip: Agave tells Geyser plugins which slots are rooted through its RPC's bank tracker.
+# - One Solana node per process. Gossip on `execution.p2p_port` (8001).
+#
+# For testnet or devnet, chain_id solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z or
+# solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1 (their entrypoints and known validators are built in).
+#
+#   cargo run --release -p megarpc -- -config configs/solana.yaml
+
+chains:
+  - chain_id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+    enabled: true
+    solana:
+      rpc_port: 8899
+      # dynamic_port_range: 8002-8030
+      # known_validators: [...]        # default: Anza's for the cluster
+      # extra_args: [--no-os-network-limits-test]
+    execution:
+      datadir: /data/megarpc/solana/node
+      p2p_port: 8001
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/rocksdb
+  sqlite:
+    path: /data/megarpc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

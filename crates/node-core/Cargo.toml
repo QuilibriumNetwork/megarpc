@@ -1,0 +1,72 @@
+[package]
+name = "megarpc-node-core"
+description = "Runs megarpc's indexer inside an embedded reth node: execution extension, state backend, internal-transfer tracing and head sources"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-lightclient.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+reth-chainspec.workspace = true
+reth-config.workspace = true
+reth-db.workspace = true
+reth-evm.workspace = true
+reth-ethereum-primitives.workspace = true
+reth-execution-types.workspace = true
+reth-exex.workspace = true
+reth-node-api.workspace = true
+reth-network.workspace = true
+reth-node-builder.workspace = true
+reth-payload-builder.workspace = true
+reth-payload-builder-primitives.workspace = true
+reth-payload-primitives.workspace = true
+reth-node-core.workspace = true
+reth-primitives-traits.workspace = true
+reth-provider.workspace = true
+reth-stages-types.workspace = true
+reth-storage-api.workspace = true
+reth-tasks.workspace = true
+reth-transaction-pool.workspace = true
+
+alloy-consensus.workspace = true
+alloy-eips.workspace = true
+alloy-json-rpc.workspace = true
+alloy-primitives.workspace = true
+alloy-provider.workspace = true
+alloy-rlp.workspace = true
+alloy-trie.workspace = true
+libc.workspace = true
+alloy-rpc-client.workspace = true
+alloy-rpc-types-engine.workspace = true
+alloy-rpc-types-eth.workspace = true
+alloy-transport.workspace = true
+evm2.workspace = true
+
+async-trait.workspace = true
+eyre.workspace = true
+futures.workspace = true
+tokio-stream.workspace = true
+jsonrpsee = { workspace = true, features = ["server"] }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snap.workspace = true
+tower.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

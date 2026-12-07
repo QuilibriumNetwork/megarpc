@@ -1,0 +1,66 @@
+[package]
+name = "alethia-reth-payload"
+version = "1.4.1"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[dependencies]
+alethia-reth-block = { path = "../block" }
+alethia-reth-chainspec = { path = "../chainspec" }
+alethia-reth-consensus = { path = "../consensus" }
+alethia-reth-evm = { path = "../evm" }
+alethia-reth-primitives = { path = "../primitives", features = ["serde"] }
+alloy-consensus = { workspace = true }
+alloy-eips = { workspace = true }
+alloy-hardforks = { workspace = true }
+alloy-primitives = { workspace = true }
+alloy-rlp = { workspace = true }
+alloy-rpc-types-engine = { workspace = true }
+alloy-sol-types = { workspace = true }
+eyre = { workspace = true }
+op-alloy-flz = { workspace = true }
+reth-basic-payload-builder = { workspace = true }
+reth-chainspec = { workspace = true }
+reth-engine-local = { workspace = true }
+reth-errors = { workspace = true }
+reth-ethereum = { workspace = true }
+reth-evm = { workspace = true }
+reth-evm-ethereum = { workspace = true }
+reth-execution-cache = { workspace = true }
+reth-node-api = { workspace = true }
+reth-node-builder = { workspace = true }
+reth-payload-builder = { workspace = true }
+reth-payload-builder-primitives = { workspace = true }
+reth-primitives = { workspace = true }
+reth-primitives-traits = { workspace = true }
+reth-provider = { workspace = true }
+reth-storage-api = { workspace = true }
+reth-tasks = { workspace = true }
+reth-transaction-pool = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+alethia-reth-block = { path = "../block", features = ["test-utils"] }
+alloy-genesis = { workspace = true }
+evm2 = { workspace = true }
+alloy-signer = { workspace = true }
+alloy-signer-local = { workspace = true }
+reth-provider = { workspace = true, features = ["test-utils"] }
+reth-storage-api = { workspace = true }
+reth-trie-common = { workspace = true }
+# The cross-client zk gas block vectors (megarpc addition).
+reth-consensus = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+alloy-primitives = { workspace = true, features = ["serde"] }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

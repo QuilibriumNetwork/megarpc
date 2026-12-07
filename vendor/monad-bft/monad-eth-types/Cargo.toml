@@ -1,0 +1,25 @@
+[package]
+name = "monad-eth-types"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# this is necessary for criterion bench options
+# https://bheisler.github.io/criterion.rs/book/faq.html#cargo-bench-gives-unrecognized-option-errors-for-valid-command-line-options
+[lib]
+bench = false
+
+[dependencies]
+monad-crypto = { workspace = true }
+monad-types = { workspace = true }
+
+alloy-consensus = { workspace = true, features = ["serde"] }
+alloy-eips = { workspace = true }
+alloy-primitives = { workspace = true, features = ["serde"] }
+alloy-rlp = { workspace = true, features = ["derive"] }
+serde = { workspace = true }
+serde_with = { workspace = true, features = ["hex"] }
+
+[dev-dependencies]
+toml = { workspace = true }

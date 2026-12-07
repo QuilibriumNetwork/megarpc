@@ -1,0 +1,89 @@
+[package]
+name = "kaspa-txscript"
+description = "Kaspa txscript engine library"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+wasm32-core = ["dep:js-sys", "dep:kaspa-wasm-core"]
+wasm32-sdk = ["wasm32-core", "kaspa-consensus-core/wasm32-sdk"]
+
+[dependencies]
+ark-bn254 = { version = "=0.6.0" }
+ark-ec = { version = "=0.6.0" }
+ark-groth16 = { version = "=0.6.0" }
+ark-relations = { version = "=0.6.0" }
+ark-serialize = { version = "=0.6.0" }
+ark-snark = { version = "=0.6.0" }
+blake2b_simd = { version = "1.0.2", default-features = false }
+blake3 = { version = "1.8.3", default-features = false }
+borsh = { version = "1.5.1", features = ["derive", "rc"], default-features = false }
+cfg-if = { version = "1.0.0" }
+faster-hex = { version = "0.10.1", default-features = false }
+hexplay = { version = "0.3.0" }
+indexmap = { version = "2.1.0" }
+itertools = { version = "0.13.0", default-features = false }
+js-sys = { version = "0.3.77", default-features = false, optional = true }
+kaspa-addresses = { path = "../addresses" }
+kaspa-consensus-core = { path = "../../consensus/core" }
+kaspa-hashes = { path = "../hashes" }
+kaspa-txscript-errors = { path = "errors" }
+kaspa-utils = { path = "../../utils" }
+kaspa-wasm-core = { path = "../../wasm/core", optional = true }
+log = { version = "0.4.20", default-features = false }
+parking_lot = { version = "0.12.1" }
+rand = { version = "0.8.5" }
+risc0-binfmt = { version = "=3.0.6" }
+# A verifier-only port of the yanked RISC Zero 4.0.4 recursion circuit (GHSA-g6qg-9j8p-7j87), as upstream after v2.1.0 (#1176).
+kaspa-r0-recursion-legacy = { package = "kaspa-r0-recursion-legacy", version = "=0.1.0" }
+risc0-core = { version = "=3.0.2" }
+risc0-zkp = { version = "=3.0.6" }
+secp256k1 = { version = "0.29.0", features = ["global-context", "rand-std", "serde"] }
+serde-wasm-bindgen = { version = "0.6.1" }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+serde_json = { version = "1.0.107" }
+sha2 = { version = "0.10.8", default-features = false }
+smallvec = { version = "1.11.1", features = ["serde", "const_generics"] }
+thiserror = { version = "2.0.18", default-features = false }
+wasm-bindgen = { version = "0.2.100", default-features = false }
+workflow-wasm = { version = "0.18.0" }
+
+[dev-dependencies]
+bytemuck = { version = "1.24.0" }
+criterion = { version = "0.5.1", default-features = false }
+rayon = { version = "1.8.0" }
+kaspa-core = { path = "../../core" }
+serde_json = { version = "1.0.107" }
+smallvec = { version = "1.11.1", features = ["serde", "const_generics"] }
+wasm-bindgen-test = { version = "0.3.50" }
+
+[target."cfg(windows)".dependencies]
+risc0-zkvm-platform = { version = "=2.2.3", features = ["export-syscalls"] }
+
+[[bench]]
+name = "zk_precompiles"
+path = "benches/zk_precompiles.rs"
+harness = false
+
+[[bench]]
+name = "pricing"
+path = "benches/pricing.rs"
+harness = false
+
+[[example]]
+name = "kip-10"
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

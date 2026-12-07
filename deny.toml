@@ -1,0 +1,129 @@
+# cargo-deny policy. megarpc is AGPL-3.0: anything AGPL-compatible may be
+# linked (and copyleft sources may be ported). The Business Source License
+# (Arbitrum Nitro, arbitrum-reth) and unlicensed code may not; those chains
+# are implemented clean-room.
+
+[graph]
+all-features = true
+
+[advisories]
+# Vulnerabilities anywhere fail the check. Unmaintained crates only fail it
+# when we depend on them directly; reth's own (bincode, paste, ...) are
+# reth's to replace.
+unmaintained = "workspace"
+ignore = [
+    # Unmaintained notices for crates the vendored OP and Taiko crates depend
+    # on directly (so "workspace" doesn't cover them), with no fix to move to.
+    { id = "RUSTSEC-2025-0141", reason = "bincode 2 is unmaintained; reached only through reth and the vendored OP crates" },
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained; reached only through alloy, reth and the vendored OP crates" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no successor release; the vendored kaspa-p2p-flows formats IBD progress log times with it, and log4rs depends on it" },
+    # crypto-bigint 0.5's timing leak, with no 0.5 fix. It comes in only
+    # through k256 0.13 (alloy, kona-gossip, Taiko's protocol crate), which in
+    # megarpc handles public data alone: recovering signers, checking the OP
+    # sequencer's signatures, and Taiko's anchor signing with its published
+    # golden-touch key. megarpc's own secret keys (the p2p identities) go
+    # through k256 0.14, on the fixed crypto-bigint 0.7. Drop this when
+    # alloy moves to k256 0.14.
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 via k256 0.13, which handles no secrets in megarpc" },
+    # Bittensor's node (subtensor v496 on RaoFoundation/polkadot-sdk): advisories
+    # subtensor accepts too (its .cargo/audit.toml and cargo-audit workflow), in
+    # crates the SDK fork pins with no fixed release in range. Its executor's
+    # wasmtime 8 is replaced (vendor/polkadot-sdk), so wasmtime's are fixed.
+    { id = "RUSTSEC-2025-0055", reason = "tracing-subscriber 0.2 via ark-relations 0.4 (pallet-drand's ark-crypto-primitives); megarpc never installs a 0.2 subscriber, so nothing formats through it" },
+    { id = "RUSTSEC-2026-0381", reason = "webpki-roots 0.25 via libp2p-websocket 0.44, for /wss dials only on the libp2p backend; megarpc runs litep2p, and peers authenticate by Noise, not TLS" },
+    { id = "RUSTSEC-2026-0403", reason = "zstd-safe 6 via sp-maybe-compressed-blob, which uses only the read Decoder, not the affected streaming write path" },
+    { id = "RUSTSEC-2026-0514", reason = "hickory-resolver 0.24/0.25 via libp2p-dns and litep2p, built without DNSSEC validation, which the advisory needs" },
+    # Solana's node (Agave v4.4.1): advisories Agave's own audit (ci/do-audit.sh) accepts, and
+    # one newer on the same path.
+    { id = "RUSTSEC-2022-0093", reason = "ed25519-dalek 1.0.1, kept by Agave's ed25519 precompile so signatures verify as they always have; it only verifies, and the oracle attack needs signing" },
+    { id = "RUSTSEC-2024-0344", reason = "curve25519-dalek 3.2 under that ed25519-dalek; the timing variability is in secret-scalar arithmetic, and the precompile only verifies public signatures" },
+    { id = "RUSTSEC-2024-0421", reason = "idna 0.1.5 via url 1.7.2 via jsonrpc-core-client 18 (Agave's admin RPC client and solana-rpc), which megarpc's node never points at a remote host" },
+    { id = "RUSTSEC-2026-0592", reason = "url 1.7.2 on the same jsonrpc-core-client path; megarpc parses no blob: URLs through it" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "0BSD",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    # Boost Software License (permissive); not the Business Source License.
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    # Substrate's and Frontier's client crates (Bittensor's node).
+    "GPL-3.0-or-later WITH Classpath-exception-2.0",
+    # libbz2-rs-sys (Agave's snapshot archives): bzip2's permissive license.
+    "bzip2-1.0.6",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# Anything not listed is rejected, including BUSL-1.1 and crates with no
+# license at all.
+exceptions = [
+    # MIT with a no-false-attribution clause (modified versions must not
+    # claim to be the original). rust-bitcoin 0.32 needs it for hex literals.
+    { allow = ["MITNFA"], crate = "hex_lit" },
+]
+
+# License fields cargo-deny can't read.
+[[licenses.clarify]]
+# "Apache-2.0/GPL-3.0", the old slash form of either.
+crate = "array-bytes"
+expression = "Apache-2.0 OR GPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+# "GPL-3.0 OR Apache-2.0", with the deprecated bare GPL id.
+crate = "proc-macro-warning"
+expression = "GPL-3.0-only OR Apache-2.0"
+license-files = []
+
+[[licenses.clarify]]
+# No license field. It lives in polkadot-sdk's substrate/primitives, which
+# are Apache-2.0 there.
+crate = "stp-shield"
+expression = "Apache-2.0"
+license-files = []
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    # The single reth pin. Forked sources are redirected here by [patch].
+    "https://github.com/paradigmxyz/reth",
+    # reth's published crates, at the revision reth's workspace patches in.
+    "https://github.com/paradigmxyz/reth-core",
+    # The EVM reth v2.11.0 uses, and the repository its patch redirects to.
+    "https://github.com/alloy-rs/evm2",
+    "https://github.com/DaniPopes/evm2",
+    # Bittensor's node: subtensor v496's polkadot-sdk fork (Substrate and
+    # Frontier), and the crates its runtime pins by git.
+    "https://github.com/RaoFoundation/polkadot-sdk.git",
+    "https://github.com/encointer/substrate-fixed.git",
+    "https://github.com/ideal-lab5/timelock",
+    "https://github.com/sam0x17/safe-bigmath",
+    # Solana's node: Agave at its release tag, and the rust-rocksdb fork it patches in (upstream's
+    # 0.24.0 with four additive commits), which the whole workspace uses.
+    "https://github.com/anza-xyz/agave",
+    "https://github.com/anza-xyz/rust-rocksdb",
+]

@@ -1,0 +1,55 @@
+[package]
+name = "taiko-client-driver"
+description = "Taiko Shasta driver: L1 derivation, beacon sync and preconfirmation ingress (taiko-client-rs, vendored)"
+version = "2.3.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "driver"
+
+[dependencies]
+alethia-reth-consensus = { path = "../../../alethia-reth/crates/consensus" }
+alethia-reth-primitives = { path = "../../../alethia-reth/crates/primitives", features = ["net"] }
+alloy = { workspace = true, features = ["std", "providers", "contract", "sol-types", "rpc-types"] }
+alloy-consensus = { workspace = true }
+alloy-contract = { workspace = true }
+alloy-eips = { workspace = true }
+alloy-primitives = { workspace = true }
+alloy-provider = { workspace = true }
+alloy-rpc-types = { workspace = true, features = ["eth", "engine"] }
+alloy-rpc-types-engine = { workspace = true }
+alloy-sol-types = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+event-scanner = { path = "../../../event-scanner", features = ["http-subscription"] }
+once_cell = { workspace = true }
+prometheus = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-retry = { workspace = true }
+tokio-stream = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+bindings = { package = "taiko-client-bindings", path = "../bindings" }
+protocol = { package = "taiko-client-protocol", path = "../protocol" }
+rpc = { package = "taiko-client-rpc", path = "../rpc" }
+
+[dev-dependencies]
+alloy-json-rpc = { workspace = true }
+alloy-rlp = { workspace = true }
+alloy-rpc-client = { workspace = true }
+alloy-signer = { workspace = true }
+alloy-signer-local = { workspace = true }
+alloy-transport = { workspace = true }
+anyhow = { workspace = true }
+flate2 = { workspace = true }
+serde_json = { workspace = true }
+test-log = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+tower = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

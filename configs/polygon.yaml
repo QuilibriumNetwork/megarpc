@@ -1,0 +1,46 @@
+# Polygon PoS mainnet, archive, executed from genesis with Bor's rules: blocks from Bor's peers,
+# the chain head from Heimdall's milestones (Polygon's finality), and each sprint's state syncs
+# and (before Rio) validator spans from Heimdall's API. Polygon's archive is 10+ TB: plan the
+# disk accordingly.
+#
+#   cargo run --release -p megarpc -- -config configs/polygon.yaml
+#
+# Heimdall: Bor trusts its Heimdall for state syncs, spans and finality, and so does this node.
+# The default is Polygon's public API; a Heimdall node of your own is the operator's choice.
+
+chains:
+  - chain_id: 137
+    enabled: true
+    trace_native: true
+    polygon:
+      heimdall: https://heimdall-api.polygon.technology
+    execution:
+      datadir: /data/megarpc/polygon/reth
+      mode: archive
+      p2p_port: 30323
+      head:
+        source: native
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/polygon/rocksdb
+  sqlite:
+    path: /data/megarpc/polygon/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

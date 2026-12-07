@@ -1,0 +1,50 @@
+# Base mainnet, archive, executed from genesis with Base's rules (OP's to Jovian, then Azul, Beryl's
+# B-20 natives, Cobalt's, Denim's 200 ms blocks and BaseTime): blocks from Base's execution peers,
+# the chain's head from Base's RPCs. To derive Base from Ethereum instead (base-consensus in
+# process), see ethereum-base.yaml.
+#
+#   cargo run --release -p megarpc -- -config configs/base.yaml
+#
+# A Base archive is tens of TB: plan the disk accordingly.
+
+chains:
+  - chain_id: 8453
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/base/reth
+      mode: archive
+      p2p_port: 30303
+      # Base's flashblocks (preconfirmed sub-blocks every ~200 ms) for the node's `pending`
+      # block, state, receipts and transactions; Base documents this host for node
+      # infrastructure. `consensus: true` would also drive the head from them.
+      # flashblocks:
+      #   url: wss://mainnet.flashblocks.base.org/ws
+      head:
+        source: rpc_follow
+        rpcs:
+          - https://mainnet.base.org
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/base/rocksdb
+  sqlite:
+    path: /data/megarpc/base/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

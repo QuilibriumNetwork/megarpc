@@ -1,0 +1,50 @@
+# A check: import Gnosis mainnet blocks 0..=10,002,431 (ERA1 files 0 to
+# 1220 from the Gnosis core devs' archive, about 5 GB) and execute every
+# block in the embedded Gnosis node with internal-transfer tracing on. The
+# range covers AuRa's first system calls (block 1,301), the block reward
+# contract (from 1,310), EIP-1283's SSTORE (1,604,400 to 2,508,799),
+# Istanbul and the switch to POSDAO (9,186,425) with its validator set
+# changes. Every block's state root must match, and every account's balance
+# change must reconcile (`reconcile_mismatch` stays empty).
+#
+#   cargo run --release -p megarpc -- -config configs/gnosis-era-10m.yaml
+
+chains:
+  - chain_id: 100
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: ./data/gnosis-era-10m/reth
+      # Peers only supply the target block's header; history comes from
+      # the ERA1 files.
+      p2p_port: 30313
+      era:
+        enabled: true
+        # reth picks the file format from the URL; the query says ERA1.
+        url: https://gc-era.gnosiscoredevs.io/?era1
+      head:
+        source: target
+        # Block 10,002,431, the last of ERA1 file 1220.
+        target: "0x6509a13ea6db66a6c6ee02c7e1448acbc411203d07fc54c2f49ce95610f0bc43"
+
+storage:
+  pebble:
+    data_dir: ./data/gnosis-era-10m/rocksdb
+  sqlite:
+    path: ./data/gnosis-era-10m/megarpc.db
+
+api:
+  grpc:
+    enabled: false
+  rest:
+    enabled: true
+    address: "127.0.0.1:8080"
+  jsonrpc:
+    enabled: true
+    address: "127.0.0.1:8545"
+  graphql:
+    enabled: false
+
+log:
+  level: info
+  format: console

@@ -1,0 +1,38 @@
+[package]
+name = "alethia-reth-chainspec"
+version = "1.4.1"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+serde = ["dep:serde", "alloy-hardforks/serde"]
+std = [
+    "reth-chainspec/std",
+    "reth-ethereum-forks/std",
+    "reth-network-peers/std",
+    "reth-primitives-traits/std",
+]
+
+[dependencies]
+alloy-chains = { workspace = true }
+alloy-consensus = { workspace = true }
+alloy-eips = { workspace = true }
+alloy-genesis = { workspace = true }
+alloy-hardforks = { workspace = true }
+alloy-primitives = { workspace = true }
+auto_impl = { workspace = true }
+reth-chainspec = { workspace = true }
+reth-ethereum-forks = { workspace = true }
+reth-network-peers = { workspace = true }
+reth-primitives-traits = { workspace = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

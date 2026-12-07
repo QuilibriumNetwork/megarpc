@@ -1,0 +1,122 @@
+[package]
+name = "base-common-consensus"
+description = "Base alloy consensus types"
+
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# Alloy
+alloy-rlp.workspace = true
+alloy-eips.workspace = true
+alloy-consensus.workspace = true
+alloy-genesis.workspace = true
+alloy-sol-types = { package = "alloy-sol-types-161", path = "../../alloy-sol-1.6.1/alloy-sol-types", default-features = false } # megarpc: base/base's lockfile's (1.6.1), beside the workspace's 1.7.x
+alloy-primitives = { workspace = true, features = ["rlp"] }
+
+# compat
+alloy-network = { workspace = true, optional = true }
+alloy-rpc-types-eth = { workspace = true, optional = true }
+
+# misc
+thiserror.workspace = true
+ambassador.workspace = true
+
+# Base
+base-common-genesis.workspace = true
+
+# arbitrary
+arbitrary = { workspace = true, features = ["derive"], optional = true }
+
+# serde
+serde_with = { workspace = true, optional = true }
+alloy-serde = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"], optional = true }
+
+# evm
+
+# reth
+bytes = { workspace = true, optional = true }
+reth-codecs = { workspace = true, optional = true }
+reth-db-api = { workspace = true, optional = true }
+modular-bitfield = { workspace = true, optional = true }
+reth-zstd-compressors = { workspace = true, optional = true }
+reth-primitives-traits = { workspace = true, optional = true }
+
+[dev-dependencies]
+rand.workspace = true
+rstest.workspace = true
+serde_json.workspace = true
+alloy-signer.workspace = true
+alloy-signer-local.workspace = true
+base-common-chains.workspace = true
+bincode = { workspace = true, features = ["serde"] }
+arbitrary = { workspace = true, features = ["derive"] }
+alloy-primitives = { workspace = true, features = ["rand", "arbitrary"] }
+
+[features]
+default = [ "std" ]
+std = [
+	"alloy-consensus/std",
+	"alloy-eips/std",
+	"alloy-genesis/std",
+	"alloy-primitives/std",
+	"alloy-rlp/std",
+	"alloy-rpc-types-eth?/std",
+	"alloy-serde?/std",
+	"alloy-sol-types/std",
+	"base-common-genesis/std",
+	"reth-codecs?/std",
+	"reth-primitives-traits?/std",
+	"reth-zstd-compressors?/std",
+	"serde?/std",
+	"thiserror/std",
+]
+alloy-compat = [ "dep:alloy-network", "dep:alloy-rpc-types-eth", "serde" ]
+k256 = [ "alloy-consensus/k256", "alloy-primitives/k256" ]
+kzg = [ "alloy-consensus/kzg", "alloy-eips/kzg", "std" ]
+arbitrary = [
+	"alloy-consensus/arbitrary",
+	"alloy-eips/arbitrary",
+	"alloy-primitives/arbitrary",
+	"alloy-primitives/rand",
+	"alloy-rpc-types-eth?/arbitrary",
+	"alloy-serde?/arbitrary",
+	"dep:arbitrary",
+	"reth-codecs?/arbitrary",
+	"reth-db-api?/arbitrary",
+	"reth-primitives-traits?/arbitrary",
+	"std",
+]
+serde = [
+	"alloy-consensus/serde",
+	"alloy-eips/serde",
+	"alloy-primitives/serde",
+	"alloy-rpc-types-eth?/serde",
+	"bytes?/serde",
+	"dep:alloy-serde",
+	"dep:serde",
+	"reth-codecs?/serde",
+	"reth-primitives-traits?/serde",
+]
+serde-bincode-compat = [ "alloy-consensus/serde-bincode-compat", "serde_with" ]
+reth = [
+	"dep:bytes",
+	"dep:modular-bitfield",
+	"dep:reth-codecs",
+	"dep:reth-db-api",
+	"dep:reth-primitives-traits",
+	"dep:reth-zstd-compressors",
+	"k256",
+	"serde",
+	"serde-bincode-compat",
+	"std",
+]
+
+# megarpc: the `evm` feature (upstream's revm and alloy-evm conversions) isn't ported; its cfgs stay
+# known so the code under them reads as disabled.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("evm"))'] }

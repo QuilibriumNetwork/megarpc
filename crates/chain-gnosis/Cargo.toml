@@ -1,0 +1,69 @@
+[package]
+name = "megarpc-chain-gnosis"
+description = "The Gnosis family: an embedded reth node with Gnosis's rules feeding megarpc's indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-lightclient.workspace = true
+megarpc-node-core.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+reth-basic-payload-builder.workspace = true
+reth-chainspec.workspace = true
+reth-codecs.workspace = true
+reth-consensus.workspace = true
+reth-engine-local.workspace = true
+reth-engine-primitives.workspace = true
+reth-ethereum-consensus.workspace = true
+reth-ethereum-engine-primitives.workspace = true
+reth-ethereum-primitives.workspace = true
+reth-evm.workspace = true
+reth-execution-types.workspace = true
+reth-evm-ethereum.workspace = true
+reth-network-peers.workspace = true
+reth-node-api.workspace = true
+reth-node-builder.workspace = true
+reth-node-ethereum.workspace = true
+reth-payload-primitives.workspace = true
+reth-primitives-traits = { workspace = true, features = ["serde", "reth-codec"] }
+reth-rpc-traits = "0.8.2"
+reth-storage-api.workspace = true
+reth-storage-errors.workspace = true
+reth-transaction-pool.workspace = true
+
+alloy-consensus = { workspace = true, features = ["serde"] }
+alloy-eips.workspace = true
+evm2.workspace = true
+evm2-macros.workspace = true
+alloy-genesis.workspace = true
+alloy-primitives.workspace = true
+alloy-rlp.workspace = true
+alloy-rpc-types-engine.workspace = true
+alloy-rpc-types-eth.workspace = true
+alloy-serde.workspace = true
+alloy-sol-types.workspace = true
+
+bytes.workspace = true
+eyre.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+megarpc-api.workspace = true
+reth-e2e-test-utils.workspace = true
+reth-ethereum = { workspace = true, features = ["full", "node", "test-utils"] }
+alloy-signer-local.workspace = true
+tempfile.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,45 @@
+[package]
+name = "kaspa-addresses"
+description = "Kaspa address"
+categories = ["no-std"]
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+default = ["std", "wasm32-sdk"]
+std = ["borsh/std", "serde/std", "thiserror/std"]
+wasm32-sdk = ["std", "dep:js-sys", "dep:wasm-bindgen", "dep:workflow-log", "dep:workflow-wasm"]
+
+[dependencies]
+smallvec = { version = "1.11.1", features = ["serde", "const_generics"] }
+borsh = { version = "1.5.1", features = ["derive", "rc"], default-features = false }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+thiserror = { version = "2.0.18", default-features = false }
+js-sys = { version = "0.3.77", default-features = false, optional = true }
+wasm-bindgen = { version = "0.2.100", default-features = false, optional = true }
+workflow-wasm = { version = "0.18.0", optional = true }
+workflow-log = { version = "0.18.0", optional = true }
+
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false }
+wasm-bindgen-test = { version = "0.3.50" }
+web-sys = { version = "0.3.77" }
+
+[[bench]]
+name = "bench"
+harness = false
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

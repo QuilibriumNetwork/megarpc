@@ -1,0 +1,41 @@
+# HyperEVM mainnet (chain 999), archive, executed from genesis: user transactions under Cancun's
+# rules, HyperCore's system transactions before them, read precompiles answered from hl-node's
+# records. Blocks come from hl-node's block archive: an hl-node's local files (read first) and/or
+# Hyperliquid's S3 archive, a requester-pays bucket read with the operator's AWS credentials
+# (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY; the account pays for what it reads). Each record's
+# header must hash to its block hash and link to its parent; the engine checks every block's
+# transactions, receipts and gas, and every system transaction's receipt against the record's.
+#
+#   AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... cargo run --release -p megarpc -- -config configs/hyperevm.yaml
+
+chains:
+  - chain_id: 999
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/hyperevm/reth
+      mode: archive
+      archive:
+        # an hl-node beside megarpc (its evm_block_and_receipts directory)
+        local: /home/hl/hl/data/evm_block_and_receipts
+        s3: true
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/hyperevm/rocksdb
+  sqlite:
+    path: /data/megarpc/hyperevm/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"

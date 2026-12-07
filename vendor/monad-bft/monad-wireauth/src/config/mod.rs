@@ -1,0 +1,108 @@
+// Copyright (C) 2025 Category Labs, Inc.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+use std::time::Duration;
+
+use zeroize::Zeroizing;
+
+pub const RETRY_ALWAYS: u64 = u64::MAX;
+pub const DEFAULT_RETRY_ATTEMPTS: u64 = 3;
+
+#[derive(Clone)]
+pub struct Config {
+    /// wait for a handshake response before an initiating session expires
+    pub initiation_timeout: Duration,
+    /// idle time before session expires (reset on any packet exchange)
+    pub session_timeout: Duration,
+    /// randomization to prevent thundering herd on timeout
+    pub session_timeout_jitter: Duration,
+    /// send empty packet after this idle time to maintain session
+    pub keepalive_interval: Duration,
+    /// randomization to spread keepalive traffic
+    pub keepalive_jitter: Duration,
+    /// time before initiating new handshake to rotate keys
+    pub rekey_interval: Duration,
+    /// randomization to avoid synchronized rekey storms
+    pub rekey_jitter: Duration,
+    /// absolute session lifetime regardless of activity (forces rekey)
+    pub max_session_duration: Duration,
+    /// global rate limit (per reset interval) for handshake initiations without a valid cookie.
+    /// this budget is intended for "unproven" sources and prevents them from starving cookie-valid
+    /// handshakes.
+    pub handshake_cookie_unverified_rate_limit: u64,
+    /// global rate limit (per reset interval) for handshake initiations with a valid cookie.
+    /// this budget is intended for "proven" sources.
+    pub handshake_cookie_verified_rate_limit: u64,
+    /// window for handshake rate limiting
+    pub handshake_rate_reset_interval: Duration,
+    /// max outbound connect attempts per second (dos protection)
+    pub connect_rate_limit: u64,
+    /// window for outbound connect rate limiting
+    pub connect_rate_reset_interval: Duration,
+    /// cookie validity period (responder rotates cookie key)
+    pub cookie_refresh_duration: Duration,
+    /// below this threshold, accept all handshakes without cookie challenge
+    pub low_watermark_sessions: usize,
+    /// at this threshold, drop all incoming handshake requests
+    pub high_watermark_sessions: usize,
+    /// limit concurrent sessions from single ip (anti-amplification)
+    pub max_sessions_per_ip: usize,
+    /// time window for counting handshake requests per ip
+    pub ip_rate_limit_window: Duration,
+    /// lru cache size for tracking handshake request timestamps per ip
+    pub ip_history_capacity: usize,
+    /// optional pre-shared key mixed into handshake for additional auth
+    pub psk: Zeroizing<[u8; 32]>,
+    /// max concurrent initiated sessions (handshakes in progress)
+    pub max_initiated_sessions: usize,
+    /// max bytes of buffered messages per initiated session
+    pub max_buffered_bytes_per_session: usize,
+    /// idle time (without useful data) before session is garbage collected
+    pub gc_idle_timeout: Duration,
+    /// cap how many expired timers are processed per tick (dos protection)
+    pub max_expired_timers_per_tick: usize,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            initiation_timeout: Duration::from_secs(2),
+            session_timeout: Duration::from_secs(10),
+            session_timeout_jitter: Duration::from_secs(1),
+            keepalive_interval: Duration::from_secs(3),
+            keepalive_jitter: Duration::from_millis(300),
+            rekey_interval: Duration::from_secs(6 * 60 * 60),
+            rekey_jitter: Duration::from_secs(60),
+            max_session_duration: Duration::from_secs(6 * 60 * 60 + 5 * 60),
+            handshake_cookie_unverified_rate_limit: 300,
+            handshake_cookie_verified_rate_limit: 300,
+            handshake_rate_reset_interval: Duration::from_secs(1),
+            connect_rate_limit: 300,
+            connect_rate_reset_interval: Duration::from_secs(1),
+            cookie_refresh_duration: Duration::from_secs(120),
+            low_watermark_sessions: 5_000,
+            high_watermark_sessions: 40_000,
+            max_sessions_per_ip: 4,
+            ip_rate_limit_window: Duration::from_secs(10),
+            ip_history_capacity: 1_000_000,
+            psk: Zeroizing::new([0u8; 32]),
+            // TODO(dshulyak): decrease this limit to account for the risk of filling all allowed buffers.
+            max_initiated_sessions: 1000,
+            max_buffered_bytes_per_session: 2 * 1024 * 1024,
+            gc_idle_timeout: Duration::from_secs(120),
+            max_expired_timers_per_tick: 10_000,
+        }
+    }
+}

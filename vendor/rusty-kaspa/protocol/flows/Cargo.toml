@@ -1,0 +1,56 @@
+[package]
+name = "kaspa-p2p-flows"
+description = "Kaspa p2p flows"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+test-smt-small-chunks = []
+
+[dependencies]
+kaspa-core = { path = "../../core" }
+kaspa-consensus-core = { path = "../../consensus/core" }
+kaspa-consensus-notify = { path = "../../consensus/notify" }
+kaspa-p2p-lib = { path = "../p2p" }
+kaspa-p2p-mining = { path = "../mining" }
+kaspa-utils = { path = "../../utils", features = ["fd_budget"] }
+kaspa-utils-tower = { path = "../../utils/tower" }
+kaspa-hashes = { path = "../../crypto/hashes" }
+kaspa-muhash = { path = "../../crypto/muhash" }
+kaspa-seq-commit = { path = "../../consensus/seq-commit" }
+kaspa-smt = { path = "../../crypto/smt" }
+kaspa-connectionmanager = { path = "../../components/connectionmanager" }
+kaspa-addressmanager = { path = "../../components/addressmanager" }
+kaspa-consensusmanager = { path = "../../components/consensusmanager" }
+kaspa-mining = { path = "../../mining" }
+kaspa-notify = { path = "../../notify" }
+async-trait = { version = "0.1.88" }
+futures = { version = "0.3.29", features = ["alloc"] }
+indexmap = { version = "2.1.0" }
+itertools = { version = "0.13.0", default-features = false }
+log = { version = "0.4.20", default-features = false }
+parking_lot = { version = "0.12.1" }
+prost = { version = "0.14.3" }
+rand = { version = "0.8.5" }
+regex = { version = "1.10.2" }
+semver = { version = "1.0.28" }
+thiserror = { version = "2.0.18", default-features = false }
+tokio = { version = "1.42.1", features = ["sync", "rt-multi-thread", "macros", "signal"] }
+tokio-stream = { version = "0.1.14", features = ["net"] }
+uuid = { version = "1.16.0", default-features = false, features = ["v4", "fast-rng"] }
+chrono = { version = "0.4.31" }
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

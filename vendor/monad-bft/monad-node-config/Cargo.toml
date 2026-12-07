@@ -1,0 +1,38 @@
+[package]
+name = "monad-node-config"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# this is necessary for criterion bench options
+# https://bheisler.github.io/criterion.rs/book/faq.html#cargo-bench-gives-unrecognized-option-errors-for-valid-command-line-options
+[lib]
+bench = false
+
+[features]
+crypto = ["dep:monad-bls", "dep:monad-secp"]
+
+[dependencies]
+monad-bls = { workspace = true, optional = true }
+monad-consensus-types = { workspace = true }
+monad-crypto = { workspace = true }
+monad-eth-types = { workspace = true }
+monad-peer-score = { workspace = true }
+monad-secp = { workspace = true, optional = true }
+monad-types = { workspace = true }
+
+alloy-primitives = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+monad-chain-config = { workspace = true }
+
+clap = { workspace = true, features = ["derive"] }
+codespan-reporting = { workspace = true }
+strum = { workspace = true, features = ["derive"] }
+toml = { workspace = true }
+
+[[example]]
+name = "monad-node-config-linter"
+path = "examples/linter.rs"

@@ -1,0 +1,63 @@
+[package]
+name = "reth-engine-tree"
+version = "2.11.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "reth v2.11.0's engine tree, vendored by megarpc with a state-root job hook (vendor/UPSTREAMS.toml [reth-engine-tree])"
+
+[dependencies]
+evm2 = { git = "https://github.com/alloy-rs/evm2", rev = "66687c18b34d3bdbb899f5eb7605070615c03475", default-features = false }
+reth-chain-state = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-chainspec = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", optional = true }
+reth-consensus = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-engine-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", features = ["std"] }
+reth-execution-cache = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-errors = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-execution-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-evm = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", features = ["metrics"] }
+reth-network-p2p = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-payload-builder = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-payload-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-primitives-traits = { version = "0.8.2", default-features = false, features = ["dashmap", "eip7928", "rayon"] }
+reth-ethereum-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-provider = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-prune = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-stages-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-storage-overlay = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", features = ["rayon"] }
+reth-tasks = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", features = ["rayon"] }
+reth-trie-parallel = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-trie-sparse = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", features = ["metrics", "std"] }
+reth-trie = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-trie-common = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-lru = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+alloy-consensus = { version = "2.5.0", default-features = false }
+alloy-eip7928 = { version = "0.4.10", default-features = false, features = ["rlp"] }
+alloy-eips = { version = "2.5.0", default-features = false }
+alloy-primitives = { version = "1.6.1", default-features = false, features = ["map-foldhash"] }
+alloy-rlp = { version = "0.3.16", default-features = false, features = ["core-net"] }
+alloy-rpc-types-engine = { version = "2.5.0", default-features = false }
+futures = { version = "0.3" }
+parking_lot = { version = "0.12" }
+thiserror = { version = "2.0.20", default-features = false }
+tokio = { version = "1.52.3", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync"] }
+metrics = { version = "0.24.0" }
+reth-metrics = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", features = ["common"] }
+dashmap = { version = "6.2" }
+indexmap = { version = "2" }
+rayon = { version = "1.7" }
+tracing = { version = "0.1.0", default-features = false, features = ["attributes"] }
+derive_more = { version = "2", default-features = false, features = ["full"] }
+derive-where = { version = "1.6", default-features = false }
+crossbeam-channel = { version = "0.5.13" }
+reth-prune-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", optional = true }
+reth-stages = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", optional = true }
+reth-static-file = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", optional = true }
+reth-tracing = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", optional = true }
+
+[features]
+asm-keccak = ["reth-evm/asm-keccak", "alloy-primitives/asm-keccak", "evm2/asm-keccak"]
+portable = ["reth-evm/portable", "evm2/portable"]
+test-utils = ["reth-chain-state/test-utils", "reth-chainspec/test-utils", "reth-consensus/test-utils", "reth-evm/test-utils", "reth-network-p2p/test-utils", "reth-payload-builder/test-utils", "reth-primitives-traits/test-utils", "reth-provider/test-utils", "reth-prune-types", "reth-prune-types?/test-utils", "reth-stages-api/test-utils", "reth-stages/test-utils", "reth-static-file", "reth-tracing", "reth-trie/test-utils", "reth-trie-common/test-utils", "reth-trie-sparse/test-utils", "reth-prune-types?/test-utils", "reth-trie-parallel/test-utils", "reth-ethereum-primitives/test-utils", "reth-tasks/test-utils", "reth-execution-cache/test-utils"]
+trie-debug = ["reth-trie-parallel/trie-debug", "reth-engine-primitives/trie-debug"]

@@ -1,0 +1,959 @@
+[workspace]
+resolver = "3"
+members = [
+    "bin/megarpc",
+    "crates/api",
+    "crates/config",
+    "crates/ids",
+    "crates/index",
+    "crates/lightclient",
+    "crates/metadata",
+    "crates/node-core",
+    "crates/pir",
+    "crates/pq-token",
+    "crates/private",
+    "crates/private-client",
+    "crates/private-proxy",
+    "crates/private-mobile",
+    "crates/private-wasm",
+    "crates/private-proto",
+    "crates/chain-eth",
+    "crates/chain-gnosis",
+    "crates/chain-hyperevm",
+    "crates/chain-base",
+  "crates/chain-bsc",
+  "crates/chain-celo",
+    "crates/chain-fraxtal",
+    "crates/chain-mantle",
+    "crates/eigenda",
+    "crates/chain-kaspa",
+    "crates/chain-bitcoin",
+    "crates/chain-bittensor",
+    "crates/chain-solana",
+    "crates/chain-polygon",
+    "crates/chain-avalanche",
+    "crates/chain-arbitrum",
+    "crates/chain-monad",
+    "crates/chain-op",
+    "crates/chain-taiko",
+    "crates/store",
+    "crates/types",
+    "vendor/helios-consensus-core",
+    "vendor/alethia-reth/crates/block",
+    "vendor/alethia-reth/crates/chainspec",
+    "vendor/alethia-reth/crates/consensus",
+    "vendor/alethia-reth/crates/db",
+    "vendor/alethia-reth/crates/evm",
+    "vendor/alethia-reth/crates/node",
+    "vendor/alethia-reth/crates/payload",
+    "vendor/alethia-reth/crates/primitives",
+    "vendor/alethia-reth/crates/rpc",
+    "vendor/alethia-reth/crates/rpc-types",
+    # rusty-kaspa v2.1.0: Kaspa's node, in process (vendor/UPSTREAMS.toml [rusty-kaspa]).
+    "vendor/rusty-kaspa/components/addressmanager",
+    "vendor/rusty-kaspa/components/connectionmanager",
+    "vendor/rusty-kaspa/components/consensusmanager",
+    "vendor/rusty-kaspa/consensus",
+    "vendor/rusty-kaspa/consensus/client",
+    "vendor/rusty-kaspa/consensus/core",
+    "vendor/rusty-kaspa/consensus/notify",
+    "vendor/rusty-kaspa/consensus/pow",
+    "vendor/rusty-kaspa/consensus/seq-commit",
+    "vendor/rusty-kaspa/consensus/smt-store",
+    "vendor/rusty-kaspa/core",
+    "vendor/rusty-kaspa/crypto/addresses",
+    "vendor/rusty-kaspa/crypto/hashes",
+    "vendor/rusty-kaspa/crypto/merkle",
+    "vendor/rusty-kaspa/crypto/muhash",
+    "vendor/rusty-kaspa/crypto/smt",
+    "vendor/rusty-kaspa/crypto/txscript",
+    "vendor/rusty-kaspa/crypto/txscript/errors",
+    "vendor/rusty-kaspa/database",
+    "vendor/rusty-kaspa/math",
+    "vendor/rusty-kaspa/mining",
+    "vendor/rusty-kaspa/mining/errors",
+    "vendor/rusty-kaspa/notify",
+    "vendor/rusty-kaspa/protocol/flows",
+    "vendor/rusty-kaspa/protocol/mining",
+    "vendor/rusty-kaspa/protocol/p2p",
+    "vendor/rusty-kaspa/utils",
+    "vendor/rusty-kaspa/utils/tower",
+    "vendor/rusty-kaspa/wasm/core",
+    # rust-bitcoinkernel v0.3.2 on Bitcoin Core v32.1: Core's validation in process (vendor/UPSTREAMS.toml
+    # [rust-bitcoinkernel], [bitcoin-core]).
+    "vendor/brc20-prog",
+    "vendor/rust-bitcoinkernel",
+    "vendor/rust-bitcoinkernel/libbitcoinkernel-sys",
+    "vendor/taiko-client-rs/crates/bindings",
+    "vendor/taiko-client-rs/crates/protocol",
+    "vendor/taiko-client-rs/crates/rpc",
+    "vendor/taiko-client-rs/crates/driver",
+    "vendor/taiko-client-rs/crates/whitelist-preconfirmation-driver",
+    "vendor/event-scanner",
+    "vendor/robust-provider",
+    "vendor/celo-kona/celo-alloy/consensus",
+    "vendor/celo-kona/celo-alloy/network",
+    "vendor/celo-kona/celo-alloy/rpc-types",
+    "vendor/celo-kona/celo-alloy/rpc-types-engine",
+    "vendor/base/genesis",
+    "vendor/base/chains",
+    "vendor/base/consensus",
+    "vendor/base/eip8130",
+    "vendor/base/precompile-macros",
+    "vendor/base/precompile-storage",
+    "vendor/base/precompiles",
+    "vendor/base/flz",
+    "vendor/base/l1-fees",
+    "vendor/base/network",
+    "vendor/base/rpc-types",
+    "vendor/base/rpc-types-engine",
+    "vendor/base/cl/derive",
+    "vendor/base/cl/disc",
+    "vendor/base/cl/engine",
+    "vendor/base/cl/gossip",
+    "vendor/base/cl/service",
+    "vendor/base/cl/peers",
+    "vendor/base/cl/providers",
+    "vendor/base/cl/rpc",
+    "vendor/base/cl/safedb",
+    "vendor/base/cl/sources",
+    "vendor/base/cl/upgrades",
+    "vendor/base/cl/protocol",
+    "vendor/base/util/health",
+    "vendor/base/util/metrics",
+    "vendor/base/util/retry",
+    "vendor/base/util/upgrade-signal",
+    "vendor/optimism/alloy-op-hardforks",
+    "vendor/optimism/op-revm",
+    "vendor/optimism/alloy-op-evm",
+    "vendor/optimism/op-reth/crates/chainspec",
+    "vendor/optimism/op-reth/crates/consensus",
+    "vendor/optimism/op-reth/crates/evm",
+    "vendor/optimism/op-reth/crates/flashblocks",
+    "vendor/optimism/op-reth/crates/hardforks",
+    "vendor/optimism/op-reth/crates/node",
+    "vendor/optimism/op-reth/crates/payload",
+    "vendor/optimism/op-reth/crates/post-exec-replay",
+    "vendor/optimism/op-reth/crates/primitives",
+    "vendor/optimism/op-reth/crates/rpc",
+    "vendor/optimism/op-reth/crates/storage",
+    "vendor/optimism/op-reth/crates/txpool",
+    "vendor/optimism/op-alloy/crates/consensus",
+    "vendor/optimism/op-alloy/crates/network",
+    "vendor/optimism/op-alloy/crates/op-alloy",
+    "vendor/optimism/op-alloy/crates/provider",
+    "vendor/optimism/op-alloy/crates/rpc-jsonrpsee",
+    "vendor/optimism/op-alloy/crates/rpc-types",
+    "vendor/optimism/op-alloy/crates/rpc-types-engine",
+    "vendor/optimism/kona/crates/node/disc",
+    "vendor/optimism/kona/crates/node/engine",
+    "vendor/optimism/kona/crates/node/gossip",
+    "vendor/optimism/kona/crates/node/peers",
+    "vendor/optimism/kona/crates/node/rpc",
+    "vendor/optimism/kona/crates/node/safedb",
+    "vendor/optimism/kona/crates/node/service",
+    "vendor/optimism/kona/crates/node/sources",
+    "vendor/optimism/kona/crates/protocol/derive",
+    "vendor/optimism/kona/crates/protocol/genesis",
+    "vendor/optimism/kona/crates/protocol/hardforks",
+    "vendor/optimism/kona/crates/protocol/interop",
+    "vendor/optimism/kona/crates/protocol/protocol",
+    "vendor/optimism/kona/crates/protocol/registry",
+    "vendor/optimism/kona/crates/providers/providers-alloy",
+    "vendor/optimism/kona/crates/providers/providers-local",
+    "vendor/optimism/kona/crates/utilities/macros",
+    "xtask",
+]
+# Nested workspaces of their own (their crates inherit from them): subtensor and its Frontier.
+exclude = ["vendor/subtensor", "vendor/polkadot-sdk", "vendor/agave", "vendor/evm2", "vendor/monad-bft", "vendor/monoio", "vendor/brotli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-only"
+repository = "https://github.com/quilibrium/megarpc-rs"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Versions shared with reth are pinned to what reth v2.11.0 uses, so pulling in
+# reth later resolves to a single copy of each (and of their native libraries).
+[workspace.dependencies]
+megarpc-api = { path = "crates/api" }
+megarpc-config = { path = "crates/config" }
+megarpc-ids = { path = "crates/ids" }
+megarpc-index = { path = "crates/index" }
+megarpc-lightclient = { path = "crates/lightclient" }
+helios-consensus-core = { path = "vendor/helios-consensus-core" }
+megarpc-chain-eth = { path = "crates/chain-eth" }
+megarpc-chain-gnosis = { path = "crates/chain-gnosis" }
+megarpc-chain-hyperevm = { path = "crates/chain-hyperevm" }
+megarpc-chain-op = { path = "crates/chain-op" }
+megarpc-chain-taiko = { path = "crates/chain-taiko" }
+megarpc-chain-kaspa = { path = "crates/chain-kaspa" }
+megarpc-chain-bitcoin = { path = "crates/chain-bitcoin" }
+megarpc-chain-bittensor = { path = "crates/chain-bittensor" }
+megarpc-chain-solana = { path = "crates/chain-solana" }
+megarpc-chain-base = { path = "crates/chain-base" }
+megarpc-chain-bsc = { path = "crates/chain-bsc" }
+megarpc-chain-celo = { path = "crates/chain-celo" }
+megarpc-chain-fraxtal = { path = "crates/chain-fraxtal" }
+megarpc-chain-mantle = { path = "crates/chain-mantle" }
+megarpc-eigenda = { path = "crates/eigenda" }
+megarpc-chain-polygon = { path = "crates/chain-polygon" }
+megarpc-chain-avalanche = { path = "crates/chain-avalanche" }
+megarpc-chain-arbitrum = { path = "crates/chain-arbitrum" }
+megarpc-chain-monad = { path = "crates/chain-monad" }
+# Bitcoin Core's kernel (vendor/rust-bitcoinkernel)
+bitcoinkernel = { path = "vendor/rust-bitcoinkernel" }
+# BRC2.0's EVM engine (vendor/brc20-prog)
+brc20-prog = { path = "vendor/brc20-prog" }
+# Kaspa's node (vendor/rusty-kaspa)
+kaspa-addressmanager = { path = "vendor/rusty-kaspa/components/addressmanager" }
+kaspa-consensus = { path = "vendor/rusty-kaspa/consensus" }
+kaspa-consensus-core = { path = "vendor/rusty-kaspa/consensus/core" }
+kaspa-consensus-notify = { path = "vendor/rusty-kaspa/consensus/notify" }
+kaspa-consensusmanager = { path = "vendor/rusty-kaspa/components/consensusmanager" }
+kaspa-core = { path = "vendor/rusty-kaspa/core" }
+kaspa-database = { path = "vendor/rusty-kaspa/database" }
+kaspa-hashes = { path = "vendor/rusty-kaspa/crypto/hashes" }
+kaspa-mining = { path = "vendor/rusty-kaspa/mining" }
+kaspa-muhash = { path = "vendor/rusty-kaspa/crypto/muhash" }
+kaspa-notify = { path = "vendor/rusty-kaspa/notify" }
+kaspa-p2p-flows = { path = "vendor/rusty-kaspa/protocol/flows" }
+kaspa-p2p-lib = { path = "vendor/rusty-kaspa/protocol/p2p" }
+kaspa-p2p-mining = { path = "vendor/rusty-kaspa/protocol/mining" }
+kaspa-txscript = { path = "vendor/rusty-kaspa/crypto/txscript" }
+kaspa-utils = { path = "vendor/rusty-kaspa/utils" }
+kaspa-utils-tower = { path = "vendor/rusty-kaspa/utils/tower" }
+megarpc-metadata = { path = "crates/metadata" }
+megarpc-node-core = { path = "crates/node-core" }
+megarpc-pir = { path = "crates/pir" }
+megarpc-pq-token = { path = "crates/pq-token" }
+megarpc-private = { path = "crates/private" }
+megarpc-private-client = { path = "crates/private-client", default-features = false }
+megarpc-private-proto = { path = "crates/private-proto" }
+megarpc-store = { path = "crates/store" }
+megarpc-types = { path = "crates/types" }
+
+# reth v2.11.0: the single pin every reth-based chain family builds against.
+# `cargo xtask check-single-sources` fails if any other reth source appears.
+reth-basic-payload-builder = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-chainspec = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-cli-commands = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-config = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-consensus = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-db = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-e2e-test-utils = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-engine-local = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-engine-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-ethereum-consensus = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-ethereum-engine-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-ethereum = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-ethereum-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-evm = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-evm-ethereum = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-execution-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-exex = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-network-peers = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-node-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-node-builder = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-node-core = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-node-ethereum = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-payload-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-provider = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-stages = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-stages-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-storage-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-storage-errors = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-tasks = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-transaction-pool = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+# Published separately from the reth repo; versions as reth v2.11.0 uses.
+reth-codecs = { version = "0.8.2", default-features = false, features = ["std", "alloy"] }
+reth-primitives-traits = { version = "0.8.2", default-features = false, features = ["std"] }
+
+# The EVM, at the revision reth v2.11.0 uses (redirected by the patch below,
+# as reth's own workspace does).
+evm2 = { git = "https://github.com/alloy-rs/evm2", rev = "66687c18b34d3bdbb899f5eb7605070615c03475", default-features = false, features = ["std", "block"] }
+evm2-macros = { git = "https://github.com/alloy-rs/evm2", rev = "66687c18b34d3bdbb899f5eb7605070615c03475" }
+
+# Execution and Ethereum types, at the versions reth v2.11.0 uses.
+alloy-consensus = { version = "2.5.0", default-features = false, features = ["std"] }
+alloy-eips = { version = "2.5.0", default-features = false, features = ["std"] }
+alloy-genesis = { version = "2.5.0", default-features = false }
+alloy-network = { version = "2.5.0", default-features = false }
+alloy-rpc-types-engine = { version = "2.5.0", default-features = false, features = ["std"] }
+alloy-rpc-types-eth = { version = "2.5.0", default-features = false, features = ["std"] }
+alloy-serde = { version = "2.5.0", default-features = false, features = ["std"] }
+alloy-signer-local = { version = "2.5.0", default-features = false }
+
+# Shared with reth v2.11.0.
+alloy-primitives = { version = "1.6.1", default-features = false, features = ["std", "serde", "map-foldhash"] }
+alloy-rlp = { version = "0.3.16", default-features = false, features = ["std"] }
+alloy-pubsub = { version = "2.5.0", default-features = false }
+alloy-rpc-types-beacon = { version = "2.5.0", default-features = false }
+alloy-transport-ws = { version = "2.5.0", default-features = false }
+alloy-sol-types = { version = "1.6.1", default-features = false, features = ["std"] }
+ark-bn254 = { version = "0.6.0", default-features = false }
+ark-ec = { version = "0.6.0", default-features = false }
+ark-ff = { version = "0.6.0", default-features = false }
+async-trait = "0.1.68"
+bytes = "1.11.1"
+eyre = "0.6"
+futures = "0.3"
+parking_lot = "0.12"
+proptest = "1.7"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+rocksdb = "0.24"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.20"
+thiserror = "2.0.0"
+tokio = { version = "1.52.3", features = ["full"] }
+tower = "0.5"
+tracing = "0.1.0"
+
+# Not used by reth.
+async-graphql = "7"
+base64 = "0.22"
+async-graphql-axum = "7"
+axum = "0.8"
+humantime-serde = "1.1"
+postcard = { version = "1.1", default-features = false, features = ["use-std"] }
+prost = "0.14"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde_yaml_ng = "0.10"
+tokio-stream = { version = "0.1", features = ["sync", "net"] }
+tonic = "0.14"
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
+tonic-reflection = "0.14"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Taiko (vendor/alethia-reth): dependencies only its crates use, as it
+# declares them.
+alloy-chains = { version = "0.2.33", default-features = false }
+alloy-hardforks = "0.4.11"
+alloy-json-rpc = { version = "2.5.0", default-features = false }
+alloy-signer = { version = "2.5.0", default-features = false }
+auto_impl = "1"
+derive_more = { version = "2", default-features = false, features = ["full"] }
+futures-util = { version = "0.3", default-features = false }
+jsonrpsee = "0.26.0"
+jsonrpsee-core = "0.26.0"
+jsonrpsee-types = "0.26.0"
+op-alloy-flz = { version = "0.13.1", default-features = false }
+flate2 = "1.1.5"
+reth-consensus-common = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+reth-db-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-db-common = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-engine-tree = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-errors = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+reth-ethereum-forks = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+reth-execution-cache = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-network = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-network-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-payload-builder = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-payload-builder-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", package = "reth-ethereum-primitives", default-features = false }
+reth-rpc = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-rpc-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-rpc-builder = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-rpc-convert = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-rpc-engine-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-rpc-eth-api = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-rpc-eth-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-storage-overlay = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-trie = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+reth-trie-common = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+serde_with = { version = "3", default-features = false, features = ["macros"] }
+sha2 = { version = "0.10", default-features = false }
+# Non-EVM account encodings: Bitcoin (Base58Check, bech32/bech32m), Solana (Base58), SS58 (BLAKE2b).
+bech32 = "0.9"
+blake2 = "0.10"
+blake3 = "1.8"
+bs58 = { version = "0.5", features = ["check"] }
+# KRC-20 (crates/chain-kaspa/src/krc20): Kasplex's contracts, on LuaJIT as Kasplex runs them,
+# with the integers and hashes its VM gives them.
+bstr = "1"
+mlua = { version = "0.12", features = ["luajit", "vendored", "send"] }
+num-bigint = "0.5"
+num-integer = "0.1"
+num-traits = "0.2"
+# Bitcoin (crates/chain-bitcoin): rust-bitcoin's types and P2P messages, BIP-324's transport.
+bitcoin = "0.32.102"
+bip324 = { version = "0.11.1", features = ["tokio"] }
+# Ordinals and Runes (crates/chain-bitcoin/src/ord): ord's `ordinals` crate (CC0).
+ordinals = "0.0.17"
+ripemd = "0.1"
+sha3 = "0.10"
+
+# Bittensor (crates/chain-bittensor): subtensor v496's runtime and pallets (vendor/subtensor),
+# run by Substrate's client from subtensor's polkadot-sdk fork, at the revision subtensor pins.
+# No RocksDB: the node's database is ParityDB (sc-service and sc-client-db without their
+# `rocksdb` features), and Frontier's mapping database isn't used.
+node-subtensor-runtime = { path = "vendor/subtensor/runtime" }
+pallet-subtensor = { path = "vendor/subtensor/pallets/subtensor" }
+subtensor-custom-rpc-runtime-api = { path = "vendor/subtensor/pallets/subtensor/runtime-api" }
+subtensor-runtime-common = { path = "vendor/subtensor/common" }
+fc-consensus = { path = "vendor/subtensor/vendor/frontier/client/consensus" }
+fp-rpc = { path = "vendor/subtensor/vendor/frontier/primitives/rpc" }
+
+# Solana: Agave, the latest release, its validator in process.
+agave-validator = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1" }
+solana-accounts-db = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-core = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-geyser-plugin-manager = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-ledger = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-runtime = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+fc-storage = { path = "vendor/subtensor/vendor/frontier/client/storage" }
+fp-evm = { path = "vendor/subtensor/vendor/frontier/primitives/evm" }
+ethereum = { version = "0.18.2", default-features = false, features = ["std", "with-scale"] }
+parity-scale-codec = { version = "3.7", features = ["derive"] }
+hex = "0.4"
+hex-literal = "0.4.1"
+sc-informant = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-chain-spec-derive = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-service = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false }
+sc-client-db = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false }
+sp-crypto-ec-utils = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", features = ["bls12-381"] }
+sc-chain-spec = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-client-api = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-aura = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-babe = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-epochs = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-grandpa = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-slots = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-executor = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-network = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-network-sync = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-telemetry = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-transaction-pool = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-transaction-pool-api = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-api = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-block-builder = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-blockchain = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus-aura = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus-babe = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus-grandpa = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-core = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-inherents = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-io = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-runtime = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-storage = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-timestamp = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-benchmarking = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-system = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+pallet-balances = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+cumulus-primitives-proof-size-hostfunction = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+substrate-prometheus-endpoint = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+
+# Taiko's driver (vendor/taiko-client-rs) and what it builds on
+# (vendor/event-scanner, vendor/robust-provider, and kona from vendor/optimism), at the
+# versions reth v2.11.0 already uses where it uses them.
+alloy = { version = "2.5.0", default-features = false }
+alloy-contract = { version = "2.5.0", default-features = false }
+alloy-provider = { version = "2.5.0", default-features = false }
+alloy-rpc-client = { version = "2.5.0", default-features = false }
+alloy-rpc-types = { version = "2.5.0", default-features = false }
+alloy-transport = { version = "2.5.0", default-features = false }
+alloy-transport-http = { version = "2.5.0", default-features = false, features = ["reqwest"] }
+anyhow = "1"
+arc-swap = "1.7"
+backon = { version = "1.6.0", default-features = false }
+dirs = "6"
+discv5 = "0.12.0"
+enr = { version = "0.14.0", default-features = false }
+hashlink = "0.10"
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false }
+hyper-util = { version = "0.1", default-features = false }
+ipnet = "2.12"
+jsonwebtoken = { version = "10.3", default-features = false, features = ["aws_lc_rs"] }
+k256 = { version = "0.13", default-features = false, features = ["arithmetic"] }
+lazy_static = "1.5"
+libp2p = { version = "0.57.1", default-features = false }
+libp2p-identity = { version = "0.3.1", default-features = false }
+multihash = "0.19"
+once_cell = "1.19"
+prometheus = { version = "0.13", default-features = false }
+rand = { version = "0.9", default-features = false, features = ["std"] }
+secp256k1 = { version = "0.33", default-features = false, features = ["std"] }
+snap = "1.1"
+ssz = { package = "ethereum_ssz", version = "0.10" }
+test-log = { version = "0.2", features = ["trace"] }
+tokio-retry = "0.3.2"
+tokio-util = "0.7"
+tower-http = { version = "0.6", default-features = false }
+unsigned-varint = "0.8"
+url = "2.5.4"
+
+# As in reth v2.11.0's workspace: patches don't carry over from a
+# dependency, so reth's own redirects are repeated here.
+
+# The OP Stack (vendor/optimism, from ethereum-optimism/optimism's rust/
+# at op-reth v2.9.0 / kona-node v1.11.0): op-alloy, alloy-op-hardforks and
+# kona as upstream has them, op-revm, alloy-op-evm and op-reth ported to the
+# pin. Versions follow what reth v2.11.0 already resolves where it uses them.
+alloc-no-stdlib = "3"
+alloy-network-primitives = { version = "2.5.0", default-features = false }
+# celo-kona (MIT, vendor/celo-kona): Celo's types.
+celo-alloy-consensus = { path = "vendor/celo-kona/celo-alloy/consensus", default-features = false }
+celo-alloy-rpc-types = { path = "vendor/celo-kona/celo-alloy/rpc-types", default-features = false }
+# Base (base/base v1.5.6, MIT): its native precompiles and the config they use, on evm2.
+base-common-genesis = { path = "vendor/base/genesis", default-features = false }
+base-common-chains = { path = "vendor/base/chains", default-features = false }
+base-common-consensus = { path = "vendor/base/consensus", default-features = false }
+base-common-eip8130 = { path = "vendor/base/eip8130", default-features = false }
+base-precompile-macros = { path = "vendor/base/precompile-macros" }
+base-precompile-storage = { path = "vendor/base/precompile-storage" }
+base-common-precompiles = { path = "vendor/base/precompiles" }
+base-common-flz = { path = "vendor/base/flz", default-features = false }
+base-common-network = { path = "vendor/base/network", default-features = false }
+base-common-rpc-types = { path = "vendor/base/rpc-types", default-features = false }
+base-common-rpc-types-engine = { path = "vendor/base/rpc-types-engine", default-features = false }
+base-consensus-derive = { path = "vendor/base/cl/derive", default-features = false }
+base-consensus-disc = { path = "vendor/base/cl/disc", default-features = false }
+base-consensus-engine = { path = "vendor/base/cl/engine", default-features = false }
+base-consensus-gossip = { path = "vendor/base/cl/gossip", default-features = false }
+base-consensus-node = { path = "vendor/base/cl/service", default-features = false }
+base-consensus-peers = { path = "vendor/base/cl/peers", default-features = false }
+base-consensus-providers = { path = "vendor/base/cl/providers", default-features = false }
+base-consensus-rpc = { path = "vendor/base/cl/rpc", default-features = false }
+base-consensus-safedb = { path = "vendor/base/cl/safedb", default-features = false }
+base-consensus-sources = { path = "vendor/base/cl/sources", default-features = false }
+base-consensus-upgrades = { path = "vendor/base/cl/upgrades", default-features = false }
+base-health = { path = "vendor/base/util/health", default-features = false }
+base-metrics = { path = "vendor/base/util/metrics", default-features = false }
+base-protocol = { path = "vendor/base/cl/protocol", default-features = false }
+base-retry = { path = "vendor/base/util/retry", default-features = false }
+base-upgrade-signal = { path = "vendor/base/util/upgrade-signal", default-features = false }
+# base-consensus's (vendor/base/cl, util)
+ctor = "0.6"
+opentelemetry = "0.32"
+opentelemetry-http = { version = "0.32", default-features = false }
+redb = "2"
+syn = { version = "2", features = ["full", "extra-traits"] }
+quote = "1"
+proc-macro2 = "1"
+alloy-op-evm = { version = "0.32.0", path = "vendor/optimism/alloy-op-evm", default-features = false, features = ["std"] }
+alloy-op-hardforks = { version = "0.5.0", path = "vendor/optimism/alloy-op-hardforks", default-features = false }
+alloy-rpc-types-admin = { version = "2.5.0", default-features = false }
+alloy-rpc-types-debug = { version = "2.5.0", default-features = false }
+alloy-rpc-types-trace = { version = "2.5.0", default-features = false }
+alloy-trie = { version = "0.9.9", default-features = false }
+ambassador = "0.5.0"
+arbitrary = { version = "1.4.2", features = ["derive"] }
+arbtest = "0.3.2"
+async-stream = "0.3.6"
+bincode = { version = "2.0.1", features = ["serde"] }
+brotli = { version = "9", default-features = false }
+brotli-decompressor = { version = "6", default-features = false }
+c-kzg = { version = "2.1.8", default-features = false }
+clap = "4.5.58"
+ethereum_ssz = "0.10"
+ethereum_ssz_derive = "0.10"
+getrandom = "0.3.4"
+httpmock = "0.8.3"
+jsonrpsee-server = "0.26.0"
+kona-derive = { path = "vendor/optimism/kona/crates/protocol/derive", version = "0.4.5", default-features = false }
+kona-disc = { path = "vendor/optimism/kona/crates/node/disc", version = "0.1.2", default-features = false }
+kona-engine = { path = "vendor/optimism/kona/crates/node/engine", version = "0.1.2", default-features = false }
+kona-genesis = { path = "vendor/optimism/kona/crates/protocol/genesis", version = "0.4.5", default-features = false }
+kona-gossip = { path = "vendor/optimism/kona/crates/node/gossip", version = "0.1.2", default-features = false }
+kona-hardforks = { path = "vendor/optimism/kona/crates/protocol/hardforks", version = "0.4.5", default-features = false }
+kona-interop = { path = "vendor/optimism/kona/crates/protocol/interop", version = "0.4.5", default-features = false }
+kona-macros = { path = "vendor/optimism/kona/crates/utilities/macros", version = "0.1.2", default-features = false }
+kona-node-service = { path = "vendor/optimism/kona/crates/node/service", version = "0.1.3", default-features = false }
+kona-peers = { path = "vendor/optimism/kona/crates/node/peers", version = "0.1.2", default-features = false }
+kona-protocol = { path = "vendor/optimism/kona/crates/protocol/protocol", version = "0.4.5", default-features = false }
+kona-providers-alloy = { path = "vendor/optimism/kona/crates/providers/providers-alloy", version = "0.3.3", default-features = false }
+kona-providers-local = { path = "vendor/optimism/kona/crates/providers/providers-local", version = "0.1.0", default-features = false }
+kona-registry = { path = "vendor/optimism/kona/crates/protocol/registry", version = "0.4.5", default-features = false }
+kona-rpc = { path = "vendor/optimism/kona/crates/node/rpc", version = "0.3.2", default-features = false }
+kona-safedb = { path = "vendor/optimism/kona/crates/node/safedb", version = "0.1.0", default-features = false }
+kona-sources = { path = "vendor/optimism/kona/crates/node/sources", version = "0.1.2", default-features = false }
+libc = "0.2"
+libp2p-stream = "0.5.0-alpha"
+lru = "0.18.2"
+metrics = { version = "0.24.3", default-features = false }
+metrics-exporter-prometheus = { version = "0.18.1", default-features = false }
+metrics-util = { default-features = false, version = "0.20.1" }
+miniz_oxide = "0.9.0"
+mockall = "0.14.0"
+modular-bitfield = "0.13.1"
+notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
+op-alloy = { version = "2.0.0", path = "vendor/optimism/op-alloy/crates/op-alloy", default-features = false }
+op-revm = { version = "20.0.0", path = "vendor/optimism/op-revm", default-features = false, features = ["std"] }
+op-alloy-consensus = { version = "2.0.0", path = "vendor/optimism/op-alloy/crates/consensus", default-features = false }
+op-alloy-network = { version = "2.0.0", path = "vendor/optimism/op-alloy/crates/network", default-features = false }
+op-alloy-provider = { version = "2.0.0", path = "vendor/optimism/op-alloy/crates/provider", default-features = false }
+op-alloy-rpc-jsonrpsee = { version = "2.0.0", path = "vendor/optimism/op-alloy/crates/rpc-jsonrpsee", default-features = false }
+op-alloy-rpc-types = { version = "2.0.0", path = "vendor/optimism/op-alloy/crates/rpc-types", default-features = false }
+op-alloy-rpc-types-engine = { version = "2.0.0", path = "vendor/optimism/op-alloy/crates/rpc-types-engine", default-features = false }
+paste = "1.0"
+proptest-arbitrary-interop = "0.1.0"
+rand_08 = { package = "rand", version = "0.8" }
+reth-chain-state = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-codecs-derive = "0.8.2"
+reth-eth-wire = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-eth-wire-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-execution-errors = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+reth-metrics = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-node-metrics = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-optimism-chainspec = { path = "vendor/optimism/op-reth/crates/chainspec", default-features = false }
+reth-optimism-consensus = { path = "vendor/optimism/op-reth/crates/consensus", default-features = false }
+reth-optimism-evm = { path = "vendor/optimism/op-reth/crates/evm", default-features = false }
+reth-optimism-flashblocks = { path = "vendor/optimism/op-reth/crates/flashblocks" }
+reth-optimism-forks = { path = "vendor/optimism/op-reth/crates/hardforks", default-features = false }
+reth-optimism-node = { path = "vendor/optimism/op-reth/crates/node" }
+reth-optimism-payload-builder = { path = "vendor/optimism/op-reth/crates/payload" }
+reth-optimism-post-exec-replay = { path = "vendor/optimism/op-reth/crates/post-exec-replay" }
+reth-optimism-primitives = { path = "vendor/optimism/op-reth/crates/primitives", default-features = false }
+reth-optimism-rpc = { path = "vendor/optimism/op-reth/crates/rpc" }
+reth-optimism-storage = { path = "vendor/optimism/op-reth/crates/storage" }
+reth-optimism-txpool = { path = "vendor/optimism/op-reth/crates/txpool" }
+reth-payload-util = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-payload-validator = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-prune-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+reth-rpc-server-types = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-rpc-traits = { version = "0.8.2", default-features = false }
+reth-tracing = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0", default-features = false }
+reth-trie-db = { git = "https://github.com/paradigmxyz/reth", tag = "v2.11.0" }
+reth-zstd-compressors = { version = "0.8.2", default-features = false }
+rstest = "0.26.1"
+rustls = { version = "0.23", default-features = false }
+rustls-platform-verifier = { version = "0.6.2", default-features = false }
+serde_repr = "0.1.20"
+similar-asserts = { version = "1.7.0", features = ["serde"] }
+socket2 = "0.6.5"
+spin = "0.10.0"
+strum = { version = "0.27", default-features = false }
+tar = "0.4.44"
+tar-no-std = { version = "0.4.2", default-features = false }
+tokio-tungstenite = "0.28.0"
+ringbuffer = "0.16.0"
+test-case = "3.3.1"
+toml = { version = "0.9.12", default-features = false }
+zstd = "0.14"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+ed25519-zebra = { version = "4", default-features = false, features = ["std"] }
+blst = "0.3"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+rcgen = "0.13"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+
+[patch."https://github.com/alloy-rs/evm2"]
+# DaniPopes/evm2 66687c18, vendored with Monad's MIP-3 memory rules (vendor/UPSTREAMS.toml [evm2]).
+evm2 = { path = "vendor/evm2/crates/evm2" }
+evm2-inspectors = { path = "vendor/evm2/crates/inspectors" }
+evm2-macros = { path = "vendor/evm2/crates/macros" }
+
+[patch.crates-io]
+# brotli 9.0.0 with its quality-1 encoder matching C brotli's for inputs of 16 KiB to 32 KiB,
+# which Arbitrum's L1 pricing sizes (vendor/UPSTREAMS.toml [brotli]).
+brotli = { path = "vendor/brotli" }
+# alloy-trie 0.9.9 with a process-wide switch for account leaves that always carry the
+# extension field (the Avalanche C-Chain's held-asset flag; vendor/UPSTREAMS.toml [alloy-trie]).
+alloy-trie = { path = "vendor/alloy-trie" }
+# Agave's RocksDB: rust-rocksdb 0.24.0 (reth's) with four additive commits Agave's ledger needs
+# (reusable write batches and pinnable slices, an allocation-free ReadOptions::default), so one
+# RocksDB serves both.
+rocksdb = { git = "https://github.com/anza-xyz/rust-rocksdb", rev = "4dba80dfe9434e595a971f5b2985ff9ba4fb31e7" }
+librocksdb-sys = { git = "https://github.com/anza-xyz/rust-rocksdb", rev = "4dba80dfe9434e595a971f5b2985ff9ba4fb31e7" }
+# subtensor's (vendor/subtensor/vendor): w3f-bls and evm-gasometer as its workspace patches them.
+w3f-bls = { path = "vendor/subtensor/vendor/w3f-bls" }
+evm-gasometer = { path = "vendor/subtensor/vendor/evm-gasometer" }
+# subtensor's backport of hickory-dns 280c0e5 (RUSTSEC-2026-0491, bounded message allocations)
+# to the two versions libp2p and litep2p pin, as its workspace patches them.
+hickory-proto-0244 = { path = "vendor/subtensor/vendor/hickory-dns/hickory-proto-0.24.4", package = "hickory-proto" }
+hickory-proto-0252 = { path = "vendor/subtensor/vendor/hickory-dns/hickory-proto-0.25.2", package = "hickory-proto" }
+reth-codecs = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }
+reth-codecs-derive = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }
+reth-primitives-traits = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }
+reth-rpc-traits = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }
+reth-zstd-compressors = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }
+
+# subtensor's polkadot-sdk redirects (vendor/subtensor), as its workspace has them.
+[patch."https://github.com/RaoFoundation/polkadot-sdk.git"]
+sc-informant = { path = "vendor/subtensor/vendor/sc-informant" }
+# megarpc's: the executor on wasmtime 36 LTS, not the fork's wasmtime 8 (vendor/polkadot-sdk).
+sc-executor-wasmtime = { path = "vendor/polkadot-sdk/sc-executor-wasmtime" }
+sp-wasm-interface = { path = "vendor/polkadot-sdk/sp-wasm-interface" }
+# sc-mixnet with upstream's fix (0.23) for an `as_ref` that winnow's impls, in with wasmtime 36, make ambiguous.
+sc-mixnet = { path = "vendor/polkadot-sdk/sc-mixnet" }
+
+# The RaoFoundation/frontier fork still pins polkadot-sdk to the
+# github.com/opentensor/polkadot-sdk remote at the same rev this workspace
+# consumes from github.com/RaoFoundation/polkadot-sdk. Cargo treats the two
+# git URLs as distinct sources, producing duplicate frame-system / frame-support
+# / sp-* crates. That duplication makes T::AccountId ambiguous across two
+# identical-but-distinct frame_system copies in any pallet that depends on both
+# (e.g. pallet-admin-utils via pallet-evm-chain-id), breaking the benchmark
+# build. Redirect the frontier-side polkadot-sdk crates to the RaoFoundation
+# remote at the same rev so the whole graph resolves to a single copy.
+
+# The RaoFoundation/frontier fork still pins polkadot-sdk to the
+# github.com/opentensor/polkadot-sdk remote at the same rev this workspace
+# consumes from github.com/RaoFoundation/polkadot-sdk. Cargo treats the two
+# git URLs as distinct sources, producing duplicate frame-system / frame-support
+# / sp-* crates. That duplication makes T::AccountId ambiguous across two
+# identical-but-distinct frame_system copies in any pallet that depends on both
+# (e.g. pallet-admin-utils via pallet-evm-chain-id), breaking the benchmark
+# build. Redirect the frontier-side polkadot-sdk crates to the RaoFoundation
+# remote at the same rev so the whole graph resolves to a single copy.
+[patch."https://github.com/opentensor/polkadot-sdk"]
+binary-merkle-tree = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+cumulus-primitives-core = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+cumulus-primitives-proof-size-hostfunction = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+cumulus-primitives-storage-weight-reclaim = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+fork-tree = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-benchmarking = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-support = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-support-procedural = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-support-procedural-tools = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-support-procedural-tools-derive = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+frame-system = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+polkadot-core-primitives = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+polkadot-parachain-primitives = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+polkadot-primitives = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-allocator = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-block-builder = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-chain-spec = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-chain-spec-derive = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-client-api = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-client-db = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-aura = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-babe = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-epochs = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-consensus-slots = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-executor = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-executor-common = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-executor-polkavm = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-executor-wasmtime = { path = "vendor/polkadot-sdk/sc-executor-wasmtime" }
+sc-informant = { path = "vendor/subtensor/vendor/sc-informant" }
+sc-keystore = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-mixnet = { path = "vendor/polkadot-sdk/sc-mixnet" }
+sc-network = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-network-common = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-network-light = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-network-sync = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-network-transactions = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-network-types = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-rpc = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-rpc-api = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-rpc-server = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-rpc-spec-v2 = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-service = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-state-db = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-sysinfo = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-telemetry = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-tracing = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-tracing-proc-macro = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-transaction-pool = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-transaction-pool-api = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sc-utils = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-api = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-api-proc-macro = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-application-crypto = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-arithmetic = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-authority-discovery = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-block-builder = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-blockchain = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus-aura = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus-babe = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus-grandpa = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-consensus-slots = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-core = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-crypto-hashing = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-crypto-hashing-proc-macro = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-database = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-debug-derive = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-externalities = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-genesis-builder = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-inherents = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-io = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-keystore = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-maybe-compressed-blob = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-metadata-ir = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-mixnet = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-offchain = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-panic-handler = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-rpc = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-runtime = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-runtime-interface = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-runtime-interface-proc-macro = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-session = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-staking = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-state-machine = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-statement-store = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-std = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-storage = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-timestamp = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-tracing = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-transaction-pool = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-transaction-storage-proof = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-trie = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-version = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-version-proc-macro = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+sp-wasm-interface = { path = "vendor/polkadot-sdk/sp-wasm-interface" }
+sp-weights = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+staging-xcm = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+substrate-bip39 = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+substrate-prometheus-endpoint = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+xcm-procedural = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" }
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+
+# reth and the other dependencies build without debug info: their test
+# artifacts are otherwise over a gigabyte each.
+[profile.dev.package."*"]
+debug = false
+
+# OP's crates are only ever built without overflow checks: upstream's dev
+# profile turns them off (and release has none), and its tests rely on it.
+[profile.dev.package.alloy-op-evm]
+overflow-checks = false
+
+[profile.dev.package.alloy-op-hardforks]
+overflow-checks = false
+
+[profile.dev.package.kona-derive]
+overflow-checks = false
+
+[profile.dev.package.kona-disc]
+overflow-checks = false
+
+[profile.dev.package.kona-engine]
+overflow-checks = false
+
+[profile.dev.package.kona-genesis]
+overflow-checks = false
+
+[profile.dev.package.kona-gossip]
+overflow-checks = false
+
+[profile.dev.package.kona-hardforks]
+overflow-checks = false
+
+[profile.dev.package.kona-interop]
+overflow-checks = false
+
+[profile.dev.package.kona-macros]
+overflow-checks = false
+
+[profile.dev.package.kona-node-service]
+overflow-checks = false
+
+[profile.dev.package.kona-peers]
+overflow-checks = false
+
+[profile.dev.package.kona-protocol]
+overflow-checks = false
+
+[profile.dev.package.kona-providers-alloy]
+overflow-checks = false
+
+[profile.dev.package.kona-providers-local]
+overflow-checks = false
+
+[profile.dev.package.kona-registry]
+overflow-checks = false
+
+[profile.dev.package.kona-rpc]
+overflow-checks = false
+
+[profile.dev.package.kona-safedb]
+overflow-checks = false
+
+[profile.dev.package.kona-sources]
+overflow-checks = false
+
+[profile.dev.package.op-alloy]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-consensus]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-evm]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-txpool]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-payload-builder]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-post-exec-replay]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-rpc]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-node]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-chainspec]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-forks]
+overflow-checks = false
+
+[profile.dev.package.reth-optimism-primitives]
+overflow-checks = false
+
+[profile.dev.package.op-revm]
+overflow-checks = false
+
+[profile.dev.package.op-alloy-consensus]
+overflow-checks = false
+
+[profile.dev.package.op-alloy-network]
+overflow-checks = false
+
+[profile.dev.package.op-alloy-provider]
+overflow-checks = false
+
+[profile.dev.package.op-alloy-rpc-jsonrpsee]
+overflow-checks = false
+
+[profile.dev.package.op-alloy-rpc-types]
+overflow-checks = false
+
+[profile.dev.package.op-alloy-rpc-types-engine]
+overflow-checks = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+debug = "none"
+strip = "symbols"
+codegen-units = 16
+
+[profile.maxperf]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+# megarpc's: Agave's Geyser plugin manager with in-process plugins (vendor/agave).
+[patch."https://github.com/anza-xyz/agave"]
+solana-geyser-plugin-manager = { path = "vendor/agave/geyser-plugin-manager" }
+agave-validator = { path = "vendor/agave/validator" }
+
+[patch."https://github.com/paradigmxyz/reth"]
+# reth v2.11.0's engine tree with `PreparedStateRootJob::map_job`, so the Avalanche C-Chain's
+# state-root strategy can wrap reth's jobs (vendor/UPSTREAMS.toml [reth-engine-tree]).
+reth-engine-tree = { path = "vendor/reth-engine-tree" }

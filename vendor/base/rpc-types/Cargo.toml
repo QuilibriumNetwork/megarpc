@@ -1,0 +1,101 @@
+[package]
+name = "base-common-rpc-types"
+description = "Base RPC types"
+
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# Workspace
+base-common-consensus = { workspace = true, features = ["serde"] }
+
+# Alloy
+alloy-serde.workspace = true
+alloy-consensus.workspace = true
+alloy-network-primitives.workspace = true
+alloy-eips = { workspace = true, features = ["serde"] }
+alloy-rpc-types-eth = { workspace = true, features = ["serde"] }
+alloy-primitives = { workspace = true, features = ["map", "rlp", "serde"] }
+
+# network
+alloy-network = { workspace = true, optional = true }
+
+# Serde
+serde_json = { workspace = true, features = ["alloc"] }
+serde = { workspace = true, features = ["derive", "alloc"] }
+
+# reth
+reth-primitives-traits = { workspace = true, optional = true }
+reth-rpc-convert = { workspace = true, optional = true }
+
+# signing
+alloy-signer = { workspace = true, optional = true }
+
+
+# arbitrary
+arbitrary = { workspace = true, features = ["derive"], optional = true }
+
+# misc
+thiserror = { workspace = true, optional = true }
+derive_more = { workspace = true, features = ["as_ref", "deref_mut", "try_from"] }
+
+[dev-dependencies]
+rand.workspace = true
+similar-asserts.workspace = true
+arbitrary = { workspace = true, features = ["derive"] }
+alloy-consensus = { workspace = true, features = ["arbitrary"] }
+alloy-primitives = { workspace = true, features = ["arbitrary"] }
+alloy-rpc-types-eth = { workspace = true, features = ["arbitrary"] }
+
+[features]
+default = [ "std" ]
+std = [
+	"alloy-consensus/std",
+	"alloy-eips/std",
+	"alloy-network-primitives/std",
+	"alloy-primitives/std",
+	"alloy-rpc-types-eth/std",
+	"alloy-serde/std",
+	"base-common-consensus/std",
+	"derive_more/std",
+	"reth-primitives-traits?/std",
+	"serde/std",
+	"serde_json/std",
+	"thiserror?/std",
+]
+arbitrary = [
+	"alloy-consensus/arbitrary",
+	"alloy-eips/arbitrary",
+	"alloy-primitives/arbitrary",
+	"alloy-rpc-types-eth/arbitrary",
+	"alloy-serde/arbitrary",
+	"base-common-consensus/arbitrary",
+	"dep:arbitrary",
+	"reth-primitives-traits?/arbitrary",
+	"std",
+]
+k256 = [ "alloy-rpc-types-eth/k256", "base-common-consensus/k256" ]
+serde = [
+	"alloy-consensus/serde",
+	"alloy-eips/serde",
+	"alloy-network-primitives/serde",
+	"alloy-primitives/serde",
+	"alloy-rpc-types-eth/serde",
+	"base-common-consensus/serde",
+	"reth-primitives-traits?/serde",
+]
+network = [ "dep:alloy-network" ]
+# megarpc: the EIP-8130 (Everest) conversions run on revm and aren't ported; the feature is off.
+reth = [
+	"dep:alloy-signer",
+	"dep:reth-primitives-traits",
+	"dep:reth-rpc-convert",
+	"network",
+	"std",
+]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("eip8130"))'] }

@@ -1,0 +1,34 @@
+[package]
+name = "monad-consensus"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# this is necessary for criterion bench options
+# https://bheisler.github.io/criterion.rs/book/faq.html#cargo-bench-gives-unrecognized-option-errors-for-valid-command-line-options
+[lib]
+bench = false
+
+[dependencies]
+monad-chain-config = { workspace = true }
+monad-consensus-types = { workspace = true }
+monad-crypto = { workspace = true }
+monad-types = { workspace = true }
+monad-validator = { workspace = true }
+
+alloy-rlp = { workspace = true }
+lru = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+monad-bls = { workspace = true }
+monad-secp = { workspace = true }
+
+criterion = { workspace = true }
+test-case = { workspace = true }
+
+[[bench]]
+name = "cert_verify"
+harness = false

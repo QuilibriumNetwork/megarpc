@@ -1,0 +1,59 @@
+name = "Unichain Sepolia Testnet"
+public_rpc = "https://sepolia.unichain.org"
+sequencer_rpc = "https://sepolia-sequencer.unichain.org"
+explorer = "https://sepolia.uniscan.xyz"
+governed_by_optimism = true
+superchain_time = 1734559200
+data_availability_type = "eth-da"
+chain_id = 1301
+batch_inbox_addr = "0xFf00000000000000000000000000000000001301"
+block_time = 1
+seq_window_size = 3600
+max_sequencer_drift = 600
+
+[hardforks]
+  canyon_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  delta_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  ecotone_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  fjord_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  granite_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  holocene_time = 1734559200 # Wed 18 Dec 2024 22:00:00 UTC
+  pectra_blob_schedule_time = 1742486400 # Thu 20 Mar 2025 16:00:00 UTC
+  isthmus_time = 1744905600 # Thu 17 Apr 2025 16:00:00 UTC
+  jovian_time = 1763568001 # Wed 19 Nov 2025 16:00:01 UTC
+  karst_time = 1781712001 # Wed 17 Jun 2026 16:00:01 UTC
+  keep_karst_upgrade_gas = true
+  lagoon_time = 1796918401 # Thu 10 Dec 2026 16:00:01 UTC
+
+[interop]
+  [interop.dependencies]
+    [interop.dependencies.11155420]
+    [interop.dependencies.1301]
+
+[optimism]
+  eip1559_elasticity = 6
+  eip1559_denominator = 50
+  eip1559_denominator_canyon = 250
+
+[genesis]
+  l2_time = 1726852428
+  [genesis.l1]
+    hash = "0x81719966c43c08d616a832331500633db68006f5e8c0b575a6faf1704ad350c0"
+    number = 6728364
+  [genesis.l2]
+    hash = "0xb7fe0bc9f98ca03294ca0094ff9374cc3e64130b6ec85850d6e260191f48bfe7"
+    number = 0
+  [genesis.system_config]
+    batcherAddress = "0x4AB3387810eF500bfe05a49dc53A44C222cbab3e"
+    overhead = "0x0000000000000000000000000000000000000000000000000000000000000000"
+    scalar = "0x010000000000000000000000000000000000000000000000000dbba0000007d0"
+    gasLimit = 30000000
+
+[roles]
+  ProxyAdminOwner = "0x1Eb2fFc903729a0F03966B917003800b145F56E2"
+
+[addresses]
+  L1StandardBridgeProxy = "0xea58fcA6849d79EAd1f26608855c2D6407d54Ce2"
+  OptimismPortalProxy = "0x0d83dab629f0e0F9d36c0Cbc89B69a489f0751bD"
+  SystemConfigProxy = "0xaeE94b9aB7752D3F7704bDE212c0C6A0b701571D"
+  DisputeGameFactoryProxy = "0xeff73e5aa3B9AEC32c659Aa3E00444d20a84394b"

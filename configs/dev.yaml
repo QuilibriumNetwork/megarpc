@@ -1,0 +1,42 @@
+# Local development: reth's dev chain (chain 1337) mined in-process, with
+# internal-transfer tracing on. A block is mined whenever a transaction
+# arrives. Send transactions to the node's own RPC on 127.0.0.1:18545 from
+# one of the funded dev accounts (mnemonic "test test test test test test
+# test test test test test junk"), then query megarpc's APIs.
+#
+#   cargo run -p megarpc -- -config configs/dev.yaml
+
+chains:
+  - chain_id: 1337
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: ./data/dev/reth
+      head:
+        source: dev
+      rpc:
+        http: 127.0.0.1:18545
+
+storage:
+  pebble:
+    data_dir: ./data/dev/rocksdb
+  sqlite:
+    path: ./data/dev/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: "127.0.0.1:9090"
+  rest:
+    enabled: true
+    address: "127.0.0.1:8080"
+  jsonrpc:
+    enabled: true
+    address: "127.0.0.1:8545"
+  graphql:
+    enabled: true
+    address: "127.0.0.1:8547"
+
+log:
+  level: info
+  format: console

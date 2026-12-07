@@ -1,0 +1,43 @@
+[package]
+name = "kaspa-math"
+description = "Kaspa misc math library"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[dependencies]
+borsh = { version = "1.5.1", features = ["derive", "rc"], default-features = false }
+faster-hex = { version = "0.10.1", default-features = false }
+js-sys = { version = "0.3.77", default-features = false }
+kaspa-utils = { path = "../utils", features = ["mem_size"] }
+malachite-base = { version = "0.9.1" }
+malachite-nz = { version = "0.9.1" }
+serde-wasm-bindgen = { version = "0.6.1" }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+thiserror = { version = "2.0.18", default-features = false }
+wasm-bindgen = { version = "0.2.100", default-features = false }
+workflow-core = { version = "0.18.0" }
+workflow-log = { version = "0.18.0" }
+workflow-wasm = { version = "0.18.0" }
+
+[dev-dependencies]
+rand_chacha = { version = "0.3.1" }
+criterion = { version = "0.5.1", default-features = false }
+
+[[bench]]
+name = "bench"
+harness = false
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

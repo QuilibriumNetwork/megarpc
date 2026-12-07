@@ -1,0 +1,86 @@
+[package]
+name = "base-common-precompiles"
+description = "Base precompile definitions and fork-specific precompile sets"
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# megarpc: evm2 in place of revm and alloy-evm
+evm2 = { workspace = true }
+# alloy
+alloy-sol-types = { package = "alloy-sol-types-161", path = "../../alloy-sol-1.6.1/alloy-sol-types", default-features = false } # megarpc: base/base's lockfile's (1.6.1), beside the workspace's 1.7.x
+# megarpc: k256 for permit signature recovery (upstream gets it through feature unification)
+alloy-primitives = { workspace = true, features = ["k256"] }
+
+# base
+base-common-chains.workspace = true
+base-common-genesis.workspace = true
+base-common-eip8130.workspace = true
+base-precompile-macros.workspace = true
+base-precompile-storage.workspace = true
+
+
+[dev-dependencies]
+rstest.workspace = true
+k256 = { workspace = true, features = ["ecdsa"] }
+base-precompile-storage = { workspace = true, features = ["test-utils"] }
+
+[[test]]
+name = "b20_stablecoin_v1_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_stablecoin_v2_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_stablecoin_v3_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_asset_v1_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_asset_v2_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_asset_v3_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_policy_v1_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_policy_v3_golden"
+required-features = ["test-utils"]
+
+[[test]]
+name = "b20_factory_v1_golden"
+required-features = ["test-utils"]
+
+[features]
+default = [ "std" ]
+std = [
+	"alloy-primitives/std",
+	"alloy-sol-types/std",
+	"base-common-chains/std",
+	"base-common-eip8130/std",
+	"base-common-genesis/std",
+	"base-precompile-storage/std",
+]
+test-utils = [
+	"base-common-chains/test-utils",
+	"base-common-genesis/test-utils",
+	"base-precompile-storage/test-utils",
+]
+# Node-only wall-clock call timing. Leave off in zkVM guests.
+metrics = [ "std" ]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

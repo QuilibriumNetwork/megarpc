@@ -1,0 +1,75 @@
+[package]
+name = "base-common-genesis"
+version = "1.5.6"
+description = "Base genesis types"
+
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# Alloy
+alloy-eips.workspace = true
+alloy-chains.workspace = true
+alloy-sol-types = { package = "alloy-sol-types-161", path = "../../alloy-sol-1.6.1/alloy-sol-types", default-features = false } # megarpc: base/base's lockfile's (1.6.1), beside the workspace's 1.7.x
+alloy-consensus.workspace = true
+alloy-hardforks.workspace = true
+alloy-primitives.workspace = true
+
+# Misc
+spin.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+derive_more = { workspace = true, features = ["display", "from", "try_from"] }
+
+# `arbitrary` feature
+arbitrary = { workspace = true, features = ["derive"], optional = true }
+
+# `serde` feature
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+rstest.workspace = true
+serde_json = { workspace = true, features = ["std"] }
+rand = { workspace = true, features = ["thread_rng"] }
+arbitrary = { workspace = true, features = ["derive"] }
+toml = { workspace = true, features = ["parse", "serde"] }
+alloy-primitives = { workspace = true, features = ["rand", "arbitrary"] }
+
+[features]
+default = []
+test-utils = []
+std = [
+	"alloy-chains/std",
+	"alloy-consensus/std",
+	"alloy-eips/std",
+	"alloy-primitives/std",
+	"alloy-sol-types/std",
+	"derive_more/std",
+	"serde?/std",
+	"spin/std",
+	"thiserror/std",
+	"tracing/std",
+]
+arbitrary = [
+	"alloy-chains/arbitrary",
+	"alloy-consensus/arbitrary",
+	"alloy-eips/arbitrary",
+	"alloy-primitives/arbitrary",
+	"alloy-primitives/rand",
+	"alloy-sol-types/arbitrary",
+	"dep:arbitrary",
+	"std",
+]
+serde = [
+	"alloy-chains/serde",
+	"alloy-consensus/serde",
+	"alloy-eips/serde",
+	"alloy-hardforks/serde",
+	"alloy-primitives/serde",
+	"dep:serde",
+]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

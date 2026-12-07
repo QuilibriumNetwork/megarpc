@@ -1,0 +1,187 @@
+[package]
+name = "kona-interop"
+description = "Core functionality and primitives for the Interop feature of the OP Stack."
+version = "0.4.5"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# Workspace
+kona-genesis.workspace = true
+kona-registry.workspace = true
+
+# General
+thiserror.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+derive_more = { workspace = true, features = ["from", "as_ref", "constructor"] }
+
+# Alloy
+alloy-serde = { workspace = true, optional = true }
+alloy-rlp.workspace = true
+alloy-eips.workspace = true
+alloy-sol-types.workspace = true
+alloy-consensus.workspace = true
+alloy-primitives = { workspace = true, features = ["rlp"] }
+op-alloy-consensus.workspace = true
+
+# Arbitrary
+arbitrary = { workspace = true, features = ["derive"], optional = true }
+
+# Serde
+serde = { workspace = true, optional = true }
+
+# The self dev-dependency below enables this crate's own non-default features for
+# its standalone test build (`cargo test -p kona-interop`). cargo-udeps reports it
+# unused because it activates features rather than importing symbols, so ignore it.
+[package.metadata.cargo-udeps.ignore]
+development = ["kona-interop"]
+
+[dev-dependencies]
+kona-interop = { path = ".", features = ["std", "arbitrary"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["full"] }
+alloy-primitives = { workspace = true, features = ["rlp", "arbitrary"] }
+arbitrary = { workspace = true, features = ["derive"] }
+rand = { workspace = true, features = ["thread_rng"] }
+
+[features]
+default = []
+std = [
+	"alloy-consensus/std",
+	"alloy-eips/std",
+	"alloy-primitives/std",
+	"alloy-rlp/std",
+	"alloy-serde?/std",
+	"alloy-sol-types/std",
+	"derive_more/std",
+	"kona-genesis/std",
+	"kona-registry/std",
+	"op-alloy-consensus/std",
+	"serde?/std",
+	"thiserror/std",
+	"tracing/std",
+]
+arbitrary = [
+	"alloy-consensus/arbitrary",
+	"alloy-eips/arbitrary",
+	"alloy-primitives/arbitrary",
+	"alloy-serde?/arbitrary",
+	"alloy-sol-types/arbitrary",
+	"dep:arbitrary",
+	"kona-genesis/arbitrary",
+	"op-alloy-consensus/arbitrary",
+	"std",
+]
+serde = [
+	"alloy-consensus/serde",
+	"alloy-eips/serde",
+	"alloy-primitives/serde",
+	"dep:alloy-serde",
+	"dep:serde",
+	"kona-genesis/serde",
+	"op-alloy-consensus/serde",
+]
+test-utils = [ "std" ]
+
+# Upstream's workspace lints (megarpc: copied, as the crate is outside OP's workspace).
+[lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+unnameable_types = "warn"
+rust_2024_incompatible_pat = "warn"
+
+[lints.rustdoc]
+all = "warn"
+
+[lints.clippy]
+# warn-level lints
+all = { level = "warn", priority = -1 }
+borrow_as_ptr = "warn"
+branches_sharing_code = "warn"
+clear_with_drain = "warn"
+cloned_instead_of_copied = "warn"
+collection_is_never_read = "warn"
+dbg_macro = "warn"
+derive_partial_eq_without_eq = "warn"
+double_must_use = "allow"
+redundant_field_names = "allow"
+doc_markdown = "warn"
+empty_line_after_doc_comments = "warn"
+empty_line_after_outer_attr = "warn"
+enum_glob_use = "warn"
+equatable_if_let = "warn"
+explicit_into_iter_loop = "warn"
+explicit_iter_loop = "warn"
+flat_map_option = "warn"
+from_iter_instead_of_collect = "warn"
+if_not_else = "warn"
+if_then_some_else_none = "warn"
+implicit_clone = "warn"
+imprecise_flops = "warn"
+iter_on_empty_collections = "warn"
+iter_on_single_items = "warn"
+iter_with_drain = "warn"
+iter_without_into_iter = "warn"
+large_stack_frames = "warn"
+manual_assert = "warn"
+manual_clamp = "warn"
+manual_is_variant_and = "warn"
+manual_string_new = "warn"
+match_same_arms = "warn"
+missing_const_for_fn = "warn"
+mutex_integer = "warn"
+naive_bytecount = "warn"
+needless_bitwise_bool = "warn"
+needless_continue = "warn"
+needless_for_each = "warn"
+needless_pass_by_ref_mut = "warn"
+nonstandard_macro_braces = "warn"
+option_as_ref_cloned = "warn"
+option_if_let_else = "warn"
+or_fun_call = "warn"
+path_buf_push_overwrite = "warn"
+read_zero_byte_vec = "warn"
+redundant_clone = "warn"
+redundant_else = "warn"
+single_char_pattern = "warn"
+string_lit_as_bytes = "warn"
+string_lit_chars_any = "warn"
+suboptimal_flops = "warn"
+suspicious_operation_groupings = "warn"
+trailing_empty_array = "warn"
+trait_duplication_in_bounds = "warn"
+transmute_undefined_repr = "warn"
+trivial_regex = "warn"
+tuple_array_conversions = "warn"
+type_repetition_in_bounds = "warn"
+uninhabited_references = "warn"
+unnecessary_self_imports = "warn"
+unnecessary_struct_initialization = "warn"
+unnested_or_patterns = "warn"
+unused_peekable = "warn"
+unused_rounding = "warn"
+use_self = "warn"
+useless_let_if_seq = "warn"
+while_float = "warn"
+zero_sized_map_values = "warn"
+
+# allow-level lints
+as_ptr_cast_mut = "allow"
+cognitive_complexity = "allow"
+debug_assert_with_mut_call = "allow"
+# Enabled per module where the system clock is banned; see `clippy.toml`.
+disallowed_methods = "allow"
+fallible_impl_from = "allow"
+future_not_send = "allow"
+needless_collect = "allow"
+non_send_fields_in_send_ty = "allow"
+redundant_pub_crate = "allow"
+result_large_err = "allow"
+significant_drop_in_scrutinee = "allow"
+significant_drop_tightening = "allow"
+too_long_first_doc_paragraph = "allow"

@@ -1,0 +1,104 @@
+# Ethereum mainnet and OP Mainnet in one process, OP Mainnet kept at its tip
+# by kona, OP's consensus client, running in process:
+#
+# - kona derives OP Mainnet's blocks from the batches its batcher posts to
+#   Ethereum: the batcher's transactions read from the embedded Ethereum
+#   node, their blobs from the beacon API below (checked against their
+#   versioned hashes, so the API needn't be trusted; it keeps blobs ~18
+#   days, so a node far behind needs one that keeps more);
+# - and it imports the blocks OP's sequencer gossips ahead of their batches
+#   (unsafe blocks, signed by the unsafe block signer that OP Mainnet's
+#   SystemConfig names on Ethereum), which derivation then confirms.
+#
+# OP Mainnet's node starts from its state at Bedrock (block 105,235,063):
+# before Bedrock it ran on the OVM, which nothing on the EVM executes.
+# Download OP's dump of that state (3.9 GiB; it is read compressed) to the
+# state_dump path before the first start:
+#
+#   curl -fLo /data/megarpc/optimism/op-mainnet-pre-bedrockstate.zst \
+#     https://datadirs.optimism.io/op-mainnet-pre-bedrockstate.zst
+#
+# It is imported once into the empty datadir and checked against Bedrock's
+# state root, so it needn't be trusted; it can be deleted afterwards.
+# megarpc's history before Bedrock comes from its legacy import, not from
+# the node.
+#
+# Any other chain of the superchain registry runs the same way (its
+# chain_id in place of 10, and no state_dump: it starts from its genesis);
+# one whose data goes to an alt-DA layer can't be derived, and follows L2
+# RPCs instead (head source rpc_follow).
+#
+# Set the Ethereum checkpoint before the first start (see mainnet.yaml).
+#
+#   cargo run --release -p megarpc -- -config configs/ethereum-optimism.yaml
+
+chains:
+  - chain_id: 1
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/eth/reth
+      mode: archive
+      era:
+        enabled: true
+      p2p_port: 30303
+      threads: 8
+      head:
+        source: helios
+        beacon_rpcs:
+          - https://lodestar-mainnet.chainsafe.io
+        checkpoint: "0x0000000000000000000000000000000000000000000000000000000000000000"
+        rpcs:
+          - https://ethereum-rpc.publicnode.com
+        fallback: rpc_follow
+  - chain_id: 10
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/optimism/reth
+      mode: archive
+      p2p_port: 30313
+      threads: 4
+      state_dump: /data/megarpc/optimism/op-mainnet-pre-bedrockstate.zst
+      # OP Mainnet's history before Bedrock (105,235,063 blocks), imported once before the
+      # indexer starts, each block checked against l2geth's hashes and roots and the token
+      # balances against Bedrock's state. It needs an archive RPC serving l2geth's blocks and
+      # receipts at volume (op-geth with its legacy data, or a provider): public endpoints
+      # rate-limit far below what the history needs.
+      # legacy:
+      #   rpcs: [http://127.0.0.1:8545]
+      l1:
+        chain_id: 1
+        beacon: https://ethereum-beacon-api.publicnode.com
+      head:
+        source: native
+      # The OP Stack's gossip: libp2p on TCP p2p_port + 2 (30315) and discv5
+      # on UDP p2p_port + 3 (30316), with OP's bootnodes. Without
+      # `advertise`, discovery learns the node's address from its peers.
+      preconf:
+        enabled: true
+        # advertise: 203.0.113.7:30315
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/rocksdb
+  sqlite:
+    path: /data/megarpc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

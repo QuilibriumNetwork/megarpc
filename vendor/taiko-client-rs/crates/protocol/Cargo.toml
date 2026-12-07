@@ -1,0 +1,60 @@
+[package]
+name = "taiko-client-protocol"
+description = "Taiko Shasta protocol types: manifests, blob coding, anchors (taiko-client-rs, vendored)"
+version = "2.3.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "protocol"
+
+[features]
+default = ["net"]
+net = [
+    "alloy/default",
+    "alloy/signers",
+    "alloy-consensus/k256",
+    "bindings",
+    "tokio",
+    "tokio-stream",
+    "alloy-provider",
+    "event-scanner",
+    "robust-provider",
+]
+
+[dependencies]
+async-trait = { workspace = true }
+tokio = { workspace = true, optional = true }
+tokio-stream = { workspace = true, optional = true }
+prometheus = { workspace = true }
+tracing = { workspace = true }
+alloy = { workspace = true, features = ["std", "sol-types"] }
+alloy-consensus = { workspace = true }
+alloy-contract = { workspace = true }
+alloy-eips = { workspace = true }
+alloy-hardforks = { workspace = true }
+alloy-primitives = { workspace = true }
+alloy-provider = { workspace = true, optional = true, features = ["ws"] }
+alloy-rlp = { workspace = true }
+alloy-rpc-types = { workspace = true, features = ["eth", "engine"] }
+alloy-rpc-types-engine = { workspace = true }
+event-scanner = { path = "../../../event-scanner", optional = true, features = ["http-subscription"] }
+robust-provider = { path = "../../../robust-provider", optional = true, features = ["http-subscription"] }
+k256 = { workspace = true }
+alethia-reth-chainspec = { path = "../../../alethia-reth/crates/chainspec" }
+alethia-reth-consensus = { path = "../../../alethia-reth/crates/consensus" }
+alethia-reth-primitives = { path = "../../../alethia-reth/crates/primitives" }
+bindings = { package = "taiko-client-bindings", path = "../bindings", optional = true }
+anyhow = { workspace = true }
+# C zlib, as upstream: consensus decoding mirrors Go's reader, which miniz_oxide does not.
+flate2 = { workspace = true, features = ["zlib"] }
+thiserror = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+alloy = { workspace = true, features = ["node-bindings"] }
+serde_json = { workspace = true }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

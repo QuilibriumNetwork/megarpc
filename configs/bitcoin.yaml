@@ -1,0 +1,69 @@
+# Bitcoin mainnet: Bitcoin Core's validation (its kernel, Core v32.1) in process, fed blocks by
+# megarpc's own P2P client, and its active chain followed into megarpc's holdings store.
+#
+# - The node connects out to peers from the DNS seeds, Core's fixed seeds and what peers
+#   gossip, or only `bootnodes` with `discovery: false`; BIP-324's encrypted transport where a
+#   peer offers it. It listens as Core does, on the network's port (8333; `execution.p2p_port`
+#   moves it, `bitcoin.listen: false` turns it off), and serves peers what a pruned node
+#   serves: headers, the last 288 blocks, new blocks announced, up to `max_inbound` of them.
+# - Headers are synced first and checked as Core's net_processing checks them (proof of work,
+#   difficulty changes, the network's minimum chain work) before the kernel stores them; then
+#   every block from genesis is downloaded, validated by Core's rules (with Core's default
+#   assumevalid) and indexed once, and the kernel prunes it: what stays is Core's chainstate
+#   (the UTXO set), the last `prune_mb` of block files, and megarpc's index.
+# - Balances and unspent outputs are exact for every address (any output script); activity is
+#   kept for `activity_window`. At each height Core's source commits to a UTXO set hash for
+#   (its assumeutxo snapshots: 840,000, 880,000, 910,000, 935,000 and 965,000 on mainnet), the
+#   store's set is hashed and checked against it; a mismatch marks the chain unhealthy.
+# - Ordinals inscriptions and Runes are indexed by ord's rules (ord 0.29.1): each inscription
+#   is held by the script of the output it's on, each output's runes by its script.
+# - BRC-20 and BRC2.0 are indexed as OPI v4.2.0 indexes them, so each block's event and trace
+#   hashes are the OPI network's; BRC2.0's EVM (brc20-prog) runs in process, and a transaction
+#   index from genesis answers its Bitcoin lookups (old blocks it reads come from peers).
+# - The initial sync downloads the whole chain (about 750 GB) but keeps none of it; it goes
+#   faster with a bigger `dbcache_mb`.
+#
+# For testnet4 or signet, chain_id bip122:00000000da84f2bafbbc53dee25a72ae or
+# bip122:00000008819873e925422c1ff0f99f7c.
+#
+#   cargo run --release -p megarpc -- -config configs/bitcoin.yaml
+
+chains:
+  - chain_id: "bip122:000000000019d6689c085ae165831e93"
+    enabled: true
+    activity_window: 30d
+    bitcoin:
+      prune_mb: 550       # Core's minimum
+      dbcache_mb: 4096    # Core's default is 450
+      max_peers: 10       # outbound
+      max_inbound: 115    # Core's 125 connections less its outbound ones
+      ordinals: true      # inscriptions, by ord's rules, from 767,430
+      runes: true         # by ord's rules, from 840,000
+      brc20: true         # by OPI's rules, from 779,832 (hashes from 767,430); BRC2.0 from 912,690
+    execution:
+      datadir: /data/megarpc/bitcoin/node
+      threads: 8          # script verification threads
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/rocksdb
+  sqlite:
+    path: /data/megarpc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

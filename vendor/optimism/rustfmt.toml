@@ -1,0 +1,4 @@
+# Upstream's rustfmt settings that stable rustfmt supports (upstream formats with nightly and also
+# groups imports by crate, wraps comments and formats doc-comment code and macro matchers).
+style_edition = "2024"
+use_small_heuristics = "Max"

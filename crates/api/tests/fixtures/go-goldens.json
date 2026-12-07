@@ -1,0 +1,941 @@
+[
+  {
+    "surface": "rest",
+    "request": "/health",
+    "status": 200,
+    "body": {
+      "status": "ok"
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/chains",
+    "status": 200,
+    "body": {
+      "chains": [
+        {
+          "adapter": "ethereum",
+          "chain_id": 1,
+          "is_healthy": true,
+          "is_syncing": false,
+          "last_block": 3,
+          "name": "Ethereum"
+        }
+      ]
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x1111111111111111111111111111111111111111/balance",
+    "status": 200,
+    "body": {
+      "address": "0x1111111111111111111111111111111111111111",
+      "balance": "1000000000000000000",
+      "chain_id": 1
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x1111111111111111111111111111111111111111/tokens",
+    "status": 200,
+    "body": {
+      "chain_id": 1,
+      "owner": "0x1111111111111111111111111111111111111111",
+      "tokens": [
+        {
+          "balance": "700",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "token_type": "erc20"
+        }
+      ]
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x2222222222222222222222222222222222222222/tokens",
+    "status": 200,
+    "body": {
+      "chain_id": 1,
+      "owner": "0x2222222222222222222222222222222222222222",
+      "tokens": [
+        {
+          "balance": "300",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "token_type": "erc20"
+        }
+      ]
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x2222222222222222222222222222222222222222/nfts",
+    "status": 200,
+    "body": {
+      "chain_id": 1,
+      "nfts": [
+        {
+          "block_number": 3,
+          "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "token_id": "7"
+        }
+      ],
+      "owner": "0x2222222222222222222222222222222222222222"
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x1111111111111111111111111111111111111111/transfers",
+    "status": 200,
+    "body": {
+      "address": "0x1111111111111111111111111111111111111111",
+      "chain_id": 1,
+      "transfers": [
+        {
+          "block_number": 3,
+          "from": "0x1111111111111111111111111111111111111111",
+          "timestamp": 1700000036,
+          "to": "0x2222222222222222222222222222222222222222",
+          "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "token_id": "7",
+          "token_type": "erc721",
+          "tx_hash": "0x3030303030303030303030303030303030303030303030303030303030303030",
+          "value": "1"
+        },
+        {
+          "block_number": 2,
+          "from": "0x0000000000000000000000000000000000000000",
+          "timestamp": 1700000024,
+          "to": "0x1111111111111111111111111111111111111111",
+          "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "token_id": "7",
+          "token_type": "erc721",
+          "tx_hash": "0x2121212121212121212121212121212121212121212121212121212121212121",
+          "value": "1"
+        },
+        {
+          "block_number": 2,
+          "from": "0x1111111111111111111111111111111111111111",
+          "timestamp": 1700000024,
+          "to": "0x2222222222222222222222222222222222222222",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "token_type": "erc20",
+          "tx_hash": "0x2020202020202020202020202020202020202020202020202020202020202020",
+          "value": "300"
+        },
+        {
+          "block_number": 1,
+          "from": "0x0000000000000000000000000000000000000000",
+          "timestamp": 1700000012,
+          "to": "0x1111111111111111111111111111111111111111",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "token_type": "erc20",
+          "tx_hash": "0x1010101010101010101010101010101010101010101010101010101010101010",
+          "value": "1000"
+        }
+      ]
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x1111111111111111111111111111111111111111/transfers?direction=incoming",
+    "status": 200,
+    "body": {
+      "address": "0x1111111111111111111111111111111111111111",
+      "chain_id": 1,
+      "transfers": [
+        {
+          "block_number": 2,
+          "from": "0x0000000000000000000000000000000000000000",
+          "timestamp": 1700000024,
+          "to": "0x1111111111111111111111111111111111111111",
+          "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "token_id": "7",
+          "token_type": "erc721",
+          "tx_hash": "0x2121212121212121212121212121212121212121212121212121212121212121",
+          "value": "1"
+        },
+        {
+          "block_number": 1,
+          "from": "0x0000000000000000000000000000000000000000",
+          "timestamp": 1700000012,
+          "to": "0x1111111111111111111111111111111111111111",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "token_type": "erc20",
+          "tx_hash": "0x1010101010101010101010101010101010101010101010101010101010101010",
+          "value": "1000"
+        }
+      ]
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x1111111111111111111111111111111111111111/transfers?limit=2\u0026offset=1",
+    "status": 200,
+    "body": {
+      "address": "0x1111111111111111111111111111111111111111",
+      "chain_id": 1,
+      "transfers": [
+        {
+          "block_number": 2,
+          "from": "0x0000000000000000000000000000000000000000",
+          "timestamp": 1700000024,
+          "to": "0x1111111111111111111111111111111111111111",
+          "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "token_id": "7",
+          "token_type": "erc721",
+          "tx_hash": "0x2121212121212121212121212121212121212121212121212121212121212121",
+          "value": "1"
+        },
+        {
+          "block_number": 2,
+          "from": "0x1111111111111111111111111111111111111111",
+          "timestamp": 1700000024,
+          "to": "0x2222222222222222222222222222222222222222",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "token_type": "erc20",
+          "tx_hash": "0x2020202020202020202020202020202020202020202020202020202020202020",
+          "value": "300"
+        }
+      ]
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/address/0x1111111111111111111111111111111111111111/portfolio",
+    "status": 200,
+    "body": {
+      "address": "0x1111111111111111111111111111111111111111",
+      "chain_id": 1,
+      "native_balance": "1000000000000000000",
+      "nfts": null,
+      "tokens": [
+        {
+          "ChainID": 1,
+          "Owner": "0x1111111111111111111111111111111111111111",
+          "TokenAddress": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "TokenType": 1,
+          "Balance": 700,
+          "TokenID": null,
+          "BlockNumber": 0
+        }
+      ]
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/token/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "status": 200,
+    "body": {
+      "ChainID": 1,
+      "Address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "Name": "USD Coin",
+      "Symbol": "USDC",
+      "Decimals": 6,
+      "TokenType": 1,
+      "TotalSupply": 1000000,
+      "LogoURI": "",
+      "ResolvedAt": 1700000000
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/token/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/balance/0x2222222222222222222222222222222222222222",
+    "status": 200,
+    "body": {
+      "balance": "300",
+      "chain_id": 1,
+      "owner": "0x2222222222222222222222222222222222222222",
+      "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/nft/0x06012c8cf97BEaD5deAe237070F9587f8E7A266d/7/owner",
+    "status": 200,
+    "body": {
+      "chain_id": 1,
+      "owner": "0x2222222222222222222222222222222222222222",
+      "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+      "token_id": "7"
+    }
+  },
+  {
+    "surface": "rest",
+    "request": "/v1/1/nft/0x06012c8cf97BEaD5deAe237070F9587f8E7A266d/8/owner",
+    "status": 200,
+    "body": {
+      "chain_id": 1,
+      "owner": "0x0000000000000000000000000000000000000000",
+      "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+      "token_id": "8"
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_getTokens",
+      "params": [
+        {
+          "chainId": 1,
+          "owner": "0x2222222222222222222222222222222222222222"
+        }
+      ]
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": [
+        {
+          "balance": "300",
+          "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "tokenType": "erc20"
+        }
+      ],
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_getTokens",
+      "params": {
+        "chainId": 1,
+        "owner": "0x1111111111111111111111111111111111111111"
+      }
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": [
+        {
+          "balance": "700",
+          "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "tokenType": "erc20"
+        }
+      ],
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_getNFTs",
+      "params": {
+        "chainId": 1,
+        "owner": "0x2222222222222222222222222222222222222222"
+      }
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": [
+        {
+          "blockNumber": 3,
+          "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "tokenId": "7"
+        }
+      ],
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_getTransfers",
+      "params": {
+        "address": "0x1111111111111111111111111111111111111111",
+        "chainId": 1,
+        "direction": "outgoing"
+      }
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": [
+        {
+          "blockNumber": 3,
+          "from": "0x1111111111111111111111111111111111111111",
+          "timestamp": 1700000036,
+          "to": "0x2222222222222222222222222222222222222222",
+          "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "tokenId": "7",
+          "tokenType": "erc721",
+          "txHash": "0x3030303030303030303030303030303030303030303030303030303030303030",
+          "value": "1"
+        },
+        {
+          "blockNumber": 2,
+          "from": "0x1111111111111111111111111111111111111111",
+          "timestamp": 1700000024,
+          "to": "0x2222222222222222222222222222222222222222",
+          "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "tokenType": "erc20",
+          "txHash": "0x2020202020202020202020202020202020202020202020202020202020202020",
+          "value": "300"
+        }
+      ],
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_getTransfers",
+      "params": {
+        "address": "0x1111111111111111111111111111111111111111",
+        "chainId": 1,
+        "limit": 2
+      }
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": [
+        {
+          "blockNumber": 3,
+          "from": "0x1111111111111111111111111111111111111111",
+          "timestamp": 1700000036,
+          "to": "0x2222222222222222222222222222222222222222",
+          "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "tokenId": "7",
+          "tokenType": "erc721",
+          "txHash": "0x3030303030303030303030303030303030303030303030303030303030303030",
+          "value": "1"
+        },
+        {
+          "blockNumber": 2,
+          "from": "0x0000000000000000000000000000000000000000",
+          "timestamp": 1700000024,
+          "to": "0x1111111111111111111111111111111111111111",
+          "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "tokenId": "7",
+          "tokenType": "erc721",
+          "txHash": "0x2121212121212121212121212121212121212121212121212121212121212121",
+          "value": "1"
+        }
+      ],
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_getTokenMetadata",
+      "params": {
+        "chainId": 1,
+        "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+      }
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": {
+        "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "decimals": 6,
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "type": "erc20"
+      },
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_getSyncStatus",
+      "params": {
+        "chainId": 1
+      }
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": {
+        "chainId": 1,
+        "isSyncing": false,
+        "lastBlock": 3,
+        "targetBlock": 3
+      },
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "megarpc_listChains",
+      "params": []
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "result": [
+        {
+          "adapter": "ethereum",
+          "chainId": 1,
+          "isHealthy": true,
+          "isSyncing": false,
+          "lastBlock": 3,
+          "name": "Ethereum"
+        }
+      ],
+      "id": 1
+    }
+  },
+  {
+    "surface": "jsonrpc",
+    "request": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "nope",
+      "params": []
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "error": {
+        "code": -32601,
+        "message": "method not found"
+      },
+      "id": 1
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ nativeBalance(chainId: 1, address: \"0x1111111111111111111111111111111111111111\") { chainId address balance } }"
+    },
+    "body": {
+      "data": {
+        "nativeBalance": {
+          "chainId": 1,
+          "address": "0x1111111111111111111111111111111111111111",
+          "balance": "1000000000000000000"
+        }
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ erc20Balance(chainId: 1, owner: \"0x2222222222222222222222222222222222222222\", tokenAddress: \"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\") { chainId owner tokenAddress balance } }"
+    },
+    "body": {
+      "data": {
+        "erc20Balance": {
+          "chainId": 1,
+          "owner": "0x2222222222222222222222222222222222222222",
+          "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "balance": "300"
+        }
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ erc721Owner(chainId: 1, tokenAddress: \"0x06012c8cf97BEaD5deAe237070F9587f8E7A266d\", tokenId: \"7\") { chainId tokenAddress tokenId owner } }"
+    },
+    "body": {
+      "data": {
+        "erc721Owner": {
+          "chainId": 1,
+          "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "tokenId": "7",
+          "owner": "0x2222222222222222222222222222222222222222"
+        }
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ erc1155Balance(chainId: 1, owner: \"0x2222222222222222222222222222222222222222\", tokenAddress: \"0x76BE3b62873462d2142405439777e971754E8E77\", tokenId: \"3\") { balance } }"
+    },
+    "body": {
+      "data": {
+        "erc1155Balance": {
+          "balance": "10"
+        }
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ tokensForOwner(chainId: 1, owner: \"0x1111111111111111111111111111111111111111\") { chainId owner tokenAddress tokenType balance } }"
+    },
+    "body": {
+      "data": {
+        "tokensForOwner": [
+          {
+            "chainId": 1,
+            "owner": "0x1111111111111111111111111111111111111111",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "tokenType": "erc20",
+            "balance": "700"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ nftsForOwner(chainId: 1, owner: \"0x2222222222222222222222222222222222222222\") { chainId owner tokenAddress tokenId blockNumber } }"
+    },
+    "body": {
+      "data": {
+        "nftsForOwner": [
+          {
+            "chainId": 1,
+            "owner": "0x2222222222222222222222222222222222222222",
+            "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+            "tokenId": "7",
+            "blockNumber": 3
+          }
+        ]
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ transfers(chainId: 1, address: \"0x1111111111111111111111111111111111111111\", limit: 3) { chainId blockNumber blockHash txHash txIndex logIndex from to tokenAddress tokenId value tokenType timestamp } }"
+    },
+    "body": {
+      "data": {
+        "transfers": [
+          {
+            "chainId": 1,
+            "blockNumber": 3,
+            "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "txHash": "0x3030303030303030303030303030303030303030303030303030303030303030",
+            "txIndex": 0,
+            "logIndex": 0,
+            "from": "0x1111111111111111111111111111111111111111",
+            "to": "0x2222222222222222222222222222222222222222",
+            "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+            "tokenId": "7",
+            "value": "1",
+            "tokenType": "erc721",
+            "timestamp": 1700000036
+          },
+          {
+            "chainId": 1,
+            "blockNumber": 2,
+            "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+            "txHash": "0x2121212121212121212121212121212121212121212121212121212121212121",
+            "txIndex": 1,
+            "logIndex": 1,
+            "from": "0x0000000000000000000000000000000000000000",
+            "to": "0x1111111111111111111111111111111111111111",
+            "tokenAddress": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+            "tokenId": "7",
+            "value": "1",
+            "tokenType": "erc721",
+            "timestamp": 1700000024
+          },
+          {
+            "chainId": 1,
+            "blockNumber": 2,
+            "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+            "txHash": "0x2020202020202020202020202020202020202020202020202020202020202020",
+            "txIndex": 0,
+            "logIndex": 0,
+            "from": "0x1111111111111111111111111111111111111111",
+            "to": "0x2222222222222222222222222222222222222222",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "tokenId": null,
+            "value": "300",
+            "tokenType": "erc20",
+            "timestamp": 1700000024
+          }
+        ]
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ tokenMetadata(chainId: 1, tokenAddress: \"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\") { chainId address name symbol decimals tokenType totalSupply logoUri } }"
+    },
+    "body": {
+      "data": {
+        "tokenMetadata": {
+          "chainId": 1,
+          "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "name": "USD Coin",
+          "symbol": "USDC",
+          "decimals": 6,
+          "tokenType": "erc20",
+          "totalSupply": "1000000",
+          "logoUri": null
+        }
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ syncStatus(chainId: 1) { chainId lastBlock lastHash targetBlock isSyncing } }"
+    },
+    "body": {
+      "data": {
+        "syncStatus": {
+          "chainId": 1,
+          "lastBlock": 3,
+          "lastHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+          "targetBlock": 3,
+          "isSyncing": false
+        }
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ portfolio(chainId: 1, address: \"0x2222222222222222222222222222222222222222\") { chainId address nativeBalance tokens { tokenAddress balance } nfts { tokenId } } }"
+    },
+    "body": {
+      "data": {
+        "portfolio": {
+          "chainId": 1,
+          "address": "0x2222222222222222222222222222222222222222",
+          "nativeBalance": "5",
+          "tokens": [
+            {
+              "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "balance": "300"
+            }
+          ],
+          "nfts": [
+            {
+              "tokenId": "7"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "surface": "graphql",
+    "request": {
+      "query": "{ chains { chainId name adapter lastBlock isSyncing } }"
+    },
+    "body": {
+      "data": {
+        "chains": [
+          {
+            "chainId": 1,
+            "name": "Ethereum",
+            "adapter": "ethereum",
+            "lastBlock": 3,
+            "isSyncing": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetNativeBalance",
+      "request": {
+        "chain_id": 1,
+        "address": "0x1111111111111111111111111111111111111111"
+      }
+    },
+    "body": {
+      "balance": "1000000000000000000"
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetERC20Balance",
+      "request": {
+        "chain_id": 1,
+        "owner": "0x2222222222222222222222222222222222222222",
+        "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+      }
+    },
+    "body": {
+      "balance": "300"
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetERC721Owner",
+      "request": {
+        "chain_id": 1,
+        "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+        "token_id": "7"
+      }
+    },
+    "body": {
+      "owner": "0x2222222222222222222222222222222222222222"
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetERC1155Balance",
+      "request": {
+        "chain_id": 1,
+        "owner": "0x2222222222222222222222222222222222222222",
+        "token_address": "0x76BE3b62873462d2142405439777e971754E8E77",
+        "token_id": "3"
+      }
+    },
+    "body": {
+      "balance": "10"
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetTokensForOwner",
+      "request": {
+        "chain_id": 1,
+        "owner": "0x1111111111111111111111111111111111111111"
+      }
+    },
+    "body": {
+      "tokens": [
+        {
+          "chain_id": 1,
+          "owner": "0x1111111111111111111111111111111111111111",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "token_type": 1,
+          "balance": "700"
+        }
+      ]
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetNFTsForOwner",
+      "request": {
+        "chain_id": 1,
+        "owner": "0x2222222222222222222222222222222222222222"
+      }
+    },
+    "body": {
+      "nfts": [
+        {
+          "chain_id": 1,
+          "owner": "0x2222222222222222222222222222222222222222",
+          "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "token_id": "7",
+          "block_number": 3
+        }
+      ]
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetTokenMetadata",
+      "request": {
+        "chain_id": 1,
+        "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+      }
+    },
+    "body": {
+      "metadata": {
+        "chain_id": 1,
+        "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "decimals": 6,
+        "token_type": 1,
+        "total_supply": "1000000"
+      }
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetTransfers",
+      "request": {
+        "chain_id": 1,
+        "address": "0x1111111111111111111111111111111111111111",
+        "limit": 10,
+        "direction": "incoming"
+      }
+    },
+    "body": {
+      "transfers": [
+        {
+          "chain_id": 1,
+          "block_number": 2,
+          "block_hash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+          "tx_hash": "0x2121212121212121212121212121212121212121212121212121212121212121",
+          "tx_index": 1,
+          "log_index": 1,
+          "from": "0x0000000000000000000000000000000000000000",
+          "to": "0x1111111111111111111111111111111111111111",
+          "token_address": "0x06012c8cf97BEaD5deAe237070F9587f8E7A266d",
+          "token_id": "7",
+          "value": "1",
+          "token_type": 2,
+          "timestamp": 1700000024
+        },
+        {
+          "chain_id": 1,
+          "block_number": 1,
+          "block_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "tx_hash": "0x1010101010101010101010101010101010101010101010101010101010101010",
+          "from": "0x0000000000000000000000000000000000000000",
+          "to": "0x1111111111111111111111111111111111111111",
+          "token_address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "value": "1000",
+          "token_type": 1,
+          "timestamp": 1700000012
+        }
+      ]
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "GetSyncStatus",
+      "request": {
+        "chain_id": 1
+      }
+    },
+    "body": {
+      "chain_id": 1,
+      "last_block": 3,
+      "last_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "target_block": 3
+    }
+  },
+  {
+    "surface": "grpc",
+    "request": {
+      "method": "ListChains",
+      "request": {}
+    },
+    "body": {
+      "chains": [
+        {
+          "chain_id": 1,
+          "name": "Ethereum",
+          "adapter": "ethereum",
+          "is_healthy": true,
+          "last_block": 3
+        }
+      ]
+    }
+  }
+]

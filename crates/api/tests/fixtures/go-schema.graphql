@@ -1,0 +1,109 @@
+type Query {
+  nativeBalance(chainId: Int!, address: String!): NativeBalance!
+  erc20Balance(chainId: Int!, owner: String!, tokenAddress: String!): ERC20Balance!
+  erc721Owner(chainId: Int!, tokenAddress: String!, tokenId: String!): ERC721Owner!
+  erc1155Balance(chainId: Int!, owner: String!, tokenAddress: String!, tokenId: String!): ERC1155Balance!
+  tokensForOwner(chainId: Int!, owner: String!): [TokenBalance!]!
+  nftsForOwner(chainId: Int!, owner: String!): [NFTOwnership!]!
+  transfers(chainId: Int!, address: String!, limit: Int, offset: Int, direction: String): [Transfer!]!
+  tokenMetadata(chainId: Int!, tokenAddress: String!): TokenMetadata
+  syncStatus(chainId: Int!): SyncStatus
+  portfolio(chainId: Int!, address: String!): Portfolio!
+  chains: [ChainInfo!]!
+}
+
+type NativeBalance {
+  chainId: Int!
+  address: String!
+  balance: String!
+}
+
+type ERC20Balance {
+  chainId: Int!
+  owner: String!
+  tokenAddress: String!
+  balance: String!
+}
+
+type ERC721Owner {
+  chainId: Int!
+  tokenAddress: String!
+  tokenId: String!
+  owner: String!
+}
+
+type ERC1155Balance {
+  chainId: Int!
+  owner: String!
+  tokenAddress: String!
+  tokenId: String!
+  balance: String!
+}
+
+type TokenBalance {
+  chainId: Int!
+  owner: String!
+  tokenAddress: String!
+  tokenType: String!
+  balance: String!
+}
+
+type NFTOwnership {
+  chainId: Int!
+  owner: String!
+  tokenAddress: String!
+  tokenId: String!
+  blockNumber: Int!
+}
+
+type Transfer {
+  chainId: Int!
+  blockNumber: Int!
+  blockHash: String!
+  txHash: String!
+  txIndex: Int!
+  logIndex: Int!
+  from: String!
+  to: String!
+  tokenAddress: String!
+  tokenId: String
+  value: String!
+  tokenType: String!
+  timestamp: Int!
+}
+
+type TokenMetadata {
+  chainId: Int!
+  address: String!
+  name: String!
+  symbol: String!
+  decimals: Int!
+  tokenType: String!
+  totalSupply: String
+  logoUri: String
+}
+
+type SyncStatus {
+  chainId: Int!
+  lastBlock: Int!
+  lastHash: String!
+  targetBlock: Int!
+  isSyncing: Boolean!
+}
+
+type Portfolio {
+  chainId: Int!
+  address: String!
+  nativeBalance: String!
+  tokens: [TokenBalance!]!
+  nfts: [NFTOwnership!]!
+}
+
+type ChainInfo {
+  chainId: Int!
+  name: String!
+  adapter: String!
+  isHealthy: Boolean!
+  lastBlock: Int!
+  isSyncing: Boolean!
+}

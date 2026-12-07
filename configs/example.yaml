@@ -1,0 +1,141 @@
+# MegaRPC example configuration.
+#
+# Most chain settings (name, rpc_url, finality_depth, poll_interval, adapter)
+# come from the built-in chain registry. You only need to specify chain_id and
+# enabled: true. Override any default by setting the field explicitly.
+#
+# Adapter types:
+#   ethereum    — devp2p eth/69 block sync (Ethereum, BSC, Polygon, Gnosis,
+#                 Optimism, Base, Mode, Zora, Fraxtal, World Chain)
+#   arbitrum    — sequencer feed (wss://arb1.arbitrum.io/feed) + RPC hybrid
+#   megaeth     — miniBlocks WebSocket subscription + keepalive
+#   monad       — monadNewHeads proposed-stage subscription + RPC
+#   hyperliquid — hl-node sidecar file watcher + RPC fallback
+#   sonic       — opera devp2p + RPC hybrid (Lachesis DAG consensus)
+#   generic     — JSON-RPC polling / WebSocket newHeads (zkSync, Avalanche,
+#                 Scroll, Linea, Taiko, Moonbeam, Mantle, Celo, etc.)
+
+chains:
+  # ── DevP2P (ethereum adapter) ─────────────────────────────────────
+  - chain_id: 1          # Ethereum Mainnet
+    enabled: true
+    # devp2p_listen_addr: ":30303"  # optional devp2p listen address
+    # devp2p_max_peers: 50          # optional max devp2p peers
+    # snap_sync: true               # enable snap sync for initial state
+
+  - chain_id: 56         # BNB Smart Chain
+    enabled: true
+
+  - chain_id: 137        # Polygon PoS
+    enabled: true
+
+  - chain_id: 100        # Gnosis
+    enabled: true
+
+  - chain_id: 10         # Optimism
+    enabled: true
+
+  - chain_id: 8453       # Base
+    enabled: true
+
+  - chain_id: 34443      # Mode
+    enabled: true
+
+  - chain_id: 7777777    # Zora
+    enabled: true
+
+  - chain_id: 252        # Fraxtal
+    enabled: true
+
+  - chain_id: 480        # World Chain
+    enabled: true
+
+  # ── Arbitrum (sequencer feed + RPC) ───────────────────────────────
+  - chain_id: 42161      # Arbitrum One
+    enabled: true
+    rpc_url: "https://arb1.arbitrum.io/rpc"
+    # sequencer_feed: "wss://arb1.arbitrum.io/feed"  # auto-detected
+
+  # ── MegaETH (miniBlocks subscription) ─────────────────────────────
+  - chain_id: 4326       # MegaETH
+    enabled: true
+    # rpc_url: "https://mainnet.megaeth.com/rpc"  # HTTP → WSS auto-converted
+
+  # ── Monad (monadNewHeads subscription) ────────────────────────────
+  - chain_id: 143        # Monad
+    enabled: true
+    # rpc_url: "https://rpc.monad.xyz"
+
+  # ── Hyperliquid (hl-node sidecar + RPC) ───────────────────────────
+  - chain_id: 999        # Hyperliquid HyperEVM
+    enabled: true
+    # hl_node_data_dir: "~/hl/data"  # path to hl-node sidecar data
+
+  # ── Sonic (opera devp2p + RPC) ────────────────────────────────────
+  - chain_id: 146        # Sonic
+    enabled: true
+
+  - chain_id: 250        # Fantom (Legacy) — generic adapter
+    enabled: true
+
+  # ── Generic (JSON-RPC / WebSocket) ────────────────────────────────
+  - chain_id: 324        # zkSync Era
+    enabled: true
+
+  - chain_id: 1101       # Polygon zkEVM
+    enabled: true
+
+  - chain_id: 1284       # Moonbeam
+    enabled: true
+
+  - chain_id: 5000       # Mantle
+    enabled: true
+
+  - chain_id: 42220      # Celo
+    enabled: true
+
+  - chain_id: 43114      # Avalanche C-Chain
+    enabled: true
+
+  - chain_id: 59144      # Linea
+    enabled: true
+
+  - chain_id: 534352     # Scroll
+    enabled: true
+
+  - chain_id: 167000     # Taiko
+    enabled: true
+
+storage:
+  pebble:
+    data_dir: ./data/pebble
+    cache_size_mb: 256
+  sqlite:
+    path: ./data/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+metadata:
+  enabled: true
+  workers: 4
+  queue_size: 10000
+  retry_interval: 30s
+  max_retries: 3
+  ipfs_gateway: "https://ipfs.io/ipfs/"
+  http_timeout: 10s
+
+log:
+  level: info
+  format: json

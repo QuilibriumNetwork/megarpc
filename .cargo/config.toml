@@ -1,0 +1,7 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+[env]
+# subtensor's runtime (vendor/subtensor/runtime) builds itself to wasm unless told not to.
+# megarpc never needs that build: its Bittensor node runs the runtime the chain stores.
+SKIP_WASM_BUILD = "1"

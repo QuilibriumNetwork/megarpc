@@ -1,0 +1,5 @@
+# Crates of Agave (anza-xyz/agave v4.4.1) that megarpc patches in (vendor/UPSTREAMS.toml
+# [agave]). Its own workspace, so megarpc's lints and formatting don't apply.
+[workspace]
+members = ["geyser-plugin-manager", "validator"]
+resolver = "2"

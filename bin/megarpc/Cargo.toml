@@ -1,0 +1,55 @@
+[package]
+name = "megarpc"
+description = "EVM balance, token and NFT index node with embedded execution clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-api.workspace = true
+megarpc-chain-eth.workspace = true
+megarpc-chain-gnosis.workspace = true
+megarpc-chain-polygon.workspace = true
+megarpc-chain-base.workspace = true
+megarpc-chain-celo.workspace = true
+megarpc-chain-mantle.workspace = true
+megarpc-chain-fraxtal.workspace = true
+megarpc-chain-bsc.workspace = true
+megarpc-chain-avalanche.workspace = true
+megarpc-chain-arbitrum.workspace = true
+megarpc-chain-monad.workspace = true
+megarpc-chain-hyperevm.workspace = true
+megarpc-chain-kaspa.workspace = true
+megarpc-chain-bitcoin.workspace = true
+megarpc-chain-bittensor.workspace = true
+megarpc-chain-solana.workspace = true
+megarpc-chain-op.workspace = true
+megarpc-chain-taiko.workspace = true
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-metadata.workspace = true
+megarpc-node-core.workspace = true
+megarpc-private.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+async-trait.workspace = true
+eyre.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+# examples/replay.rs: each family's EVM configuration.
+alethia-reth-block = { path = "../../vendor/alethia-reth/crates/block" }
+alethia-reth-chainspec = { path = "../../vendor/alethia-reth/crates/chainspec" }
+reth-chainspec.workspace = true
+reth-evm-ethereum.workspace = true
+reth-primitives-traits.workspace = true

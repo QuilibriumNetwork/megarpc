@@ -1,0 +1,33 @@
+[package]
+name = "monad-peer-discovery"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+monad-crypto = { workspace = true }
+monad-executor = { workspace = true }
+monad-executor-glue = { workspace = true }
+monad-node-config = { workspace = true }
+monad-types = { workspace = true }
+
+alloy-rlp = { workspace = true }
+arrayvec = { workspace = true }
+futures = { workspace = true }
+governor = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+tokio-util = { workspace = true, features = ["time"] }
+toml = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+monad-node-config = { workspace = true, features = ["crypto"] }
+monad-secp = { workspace = true }
+
+clap = { workspace = true, features = ["derive"] }
+hex = { workspace = true }
+insta = { workspace = true }
+rstest = { workspace = true }
+test-case = { workspace = true }

@@ -1,0 +1,56 @@
+# Ethereum mainnet, archive, with the chain head from the embedded beacon
+# light client (Helios's verification). Needs ~3 TB of NVMe for the node's
+# archive, plus room for megarpc's stores.
+#
+#   cargo run --release -p megarpc -- -config configs/mainnet.yaml
+#
+# Before the first start, set head.checkpoint to a recent finalized beacon
+# block root you trust (from a block explorer or your own beacon node; it
+# must be under 14 days old). After that the node keeps its own checkpoint
+# in <datadir>/lightclient-checkpoint.
+
+chains:
+  - chain_id: 1
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/eth/reth
+      mode: archive
+      era:
+        enabled: true
+      p2p_port: 30303
+      head:
+        source: helios
+        beacon_rpcs:
+          - https://lodestar-mainnet.chainsafe.io
+        checkpoint: "0x0000000000000000000000000000000000000000000000000000000000000000"
+        # Execution RPCs: where new head blocks are fetched from (the node
+        # checks each against the verified hash), and what rpc_follow
+        # follows if the light client stalls.
+        rpcs:
+          - https://ethereum-rpc.publicnode.com
+        fallback: rpc_follow
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/eth/rocksdb
+  sqlite:
+    path: /data/megarpc/eth/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

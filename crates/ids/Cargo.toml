@@ -1,0 +1,19 @@
+[package]
+name = "megarpc-ids"
+description = "Chain, account and asset ids in each chain's own string form"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-types.workspace = true
+alloy-primitives.workspace = true
+bech32.workspace = true
+blake2.workspace = true
+bs58.workspace = true
+thiserror.workspace = true

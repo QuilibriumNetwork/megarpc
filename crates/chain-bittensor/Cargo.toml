@@ -1,0 +1,84 @@
+[package]
+name = "megarpc-chain-bittensor"
+description = "Bittensor for megarpc: subtensor's node in process (Substrate's client, subtensor's runtime), its finalized chain into the holdings store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+node-subtensor-runtime.workspace = true
+pallet-subtensor.workspace = true
+subtensor-custom-rpc-runtime-api.workspace = true
+subtensor-runtime-common.workspace = true
+fc-consensus.workspace = true
+fp-rpc.workspace = true
+fc-storage.workspace = true
+fp-evm.workspace = true
+ethereum.workspace = true
+
+cumulus-primitives-proof-size-hostfunction.workspace = true
+frame-benchmarking.workspace = true
+frame-system.workspace = true
+pallet-balances.workspace = true
+parity-scale-codec.workspace = true
+sc-chain-spec.workspace = true
+sc-chain-spec-derive.workspace = true
+sc-client-api.workspace = true
+sc-client-db.workspace = true
+sc-consensus.workspace = true
+sc-consensus-aura.workspace = true
+sc-consensus-babe.workspace = true
+sc-consensus-epochs.workspace = true
+sc-consensus-grandpa.workspace = true
+sc-consensus-slots.workspace = true
+sc-executor.workspace = true
+sc-informant.workspace = true
+sc-network.workspace = true
+sc-network-sync.workspace = true
+sc-service.workspace = true
+sc-telemetry.workspace = true
+sc-transaction-pool.workspace = true
+sc-transaction-pool-api.workspace = true
+sp-api.workspace = true
+sp-block-builder.workspace = true
+sp-blockchain.workspace = true
+sp-consensus.workspace = true
+sp-consensus-aura.workspace = true
+sp-consensus-babe.workspace = true
+sp-consensus-grandpa.workspace = true
+sp-core.workspace = true
+sp-crypto-ec-utils.workspace = true
+sp-inherents.workspace = true
+sp-io.workspace = true
+sp-runtime.workspace = true
+sp-storage.workspace = true
+sp-timestamp.workspace = true
+substrate-prometheus-endpoint.workspace = true
+
+alloy-primitives.workspace = true
+hex.workspace = true
+hex-literal.workspace = true
+serde.workspace = true
+async-trait.workspace = true
+eyre.workspace = true
+futures.workspace = true
+log = "0.4"
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros"] }
+tracing.workspace = true
+
+[dev-dependencies]
+megarpc-ids.workspace = true
+tempfile.workspace = true
+tracing-subscriber.workspace = true

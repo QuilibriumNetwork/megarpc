@@ -1,0 +1,333 @@
+syntax = "proto3";
+
+package megarpc.v1;
+
+option go_package = "github.com/quilibrium/megarpc/proto/megarpc/v1";
+
+// Wire-compatible with the Go version. Changes: the GetTransfers filters are
+// `optional` (so an unset filter is distinguishable from token type 0 or
+// block 0), and TokenBalance carries token_id for ERC-1155 positions.
+//
+// Additions for chains outside the EVM (Phase 7: Kaspa, Bitcoin, Bittensor,
+// Solana): HoldingsService, which answers for any chain, and a `chain` field
+// (the CAIP-2 id) beside `chain_id` in the chain messages. The services above
+// it are the EVM's.
+
+// BalanceService provides balance queries.
+service BalanceService {
+  rpc GetNativeBalance(GetNativeBalanceRequest) returns (GetNativeBalanceResponse);
+  rpc GetERC20Balance(GetERC20BalanceRequest) returns (GetERC20BalanceResponse);
+  rpc GetERC721Owner(GetERC721OwnerRequest) returns (GetERC721OwnerResponse);
+  rpc GetERC1155Balance(GetERC1155BalanceRequest) returns (GetERC1155BalanceResponse);
+}
+
+// TokenService provides token-related queries.
+service TokenService {
+  rpc GetTokensForOwner(GetTokensForOwnerRequest) returns (GetTokensForOwnerResponse);
+  rpc GetNFTsForOwner(GetNFTsForOwnerRequest) returns (GetNFTsForOwnerResponse);
+  rpc GetTokenMetadata(GetTokenMetadataRequest) returns (GetTokenMetadataResponse);
+}
+
+// TransferService provides transfer history queries.
+service TransferService {
+  rpc GetTransfers(GetTransfersRequest) returns (GetTransfersResponse);
+  rpc StreamTransfers(StreamTransfersRequest) returns (stream Transfer);
+}
+
+// ChainService provides chain status queries.
+service ChainService {
+  rpc GetSyncStatus(GetSyncStatusRequest) returns (GetSyncStatusResponse);
+  rpc ListChains(ListChainsRequest) returns (ListChainsResponse);
+}
+
+// HoldingsService answers for any chain. `chain` is an EVM chain's number
+// ("1") or any chain's CAIP-2 id ("eip155:1", "kaspa:mainnet",
+// "bip122:000000000019d6689c085ae165831e93"); `address` is the account in its
+// chain's own form; assets are CAIP-19 ids ("erc20:0x...", "rune:840000.3",
+// "slip44:0"), with or without the chain.
+service HoldingsService {
+  rpc GetHoldings(GetHoldingsRequest) returns (GetHoldingsResponse);
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+  // Bitcoin and Kaspa.
+  rpc GetUtxos(GetUtxosRequest) returns (GetUtxosResponse);
+  // The chains that keep a window of recent activity.
+  rpc GetActivity(GetActivityRequest) returns (GetActivityResponse);
+  rpc GetAssetOwner(GetAssetOwnerRequest) returns (GetAssetOwnerResponse);
+}
+
+// Balance messages.
+message GetNativeBalanceRequest {
+  uint64 chain_id = 1;
+  string address = 2;
+}
+
+message GetNativeBalanceResponse {
+  string balance = 1;
+  uint64 block_number = 2;
+}
+
+message GetERC20BalanceRequest {
+  uint64 chain_id = 1;
+  string owner = 2;
+  string token_address = 3;
+}
+
+message GetERC20BalanceResponse {
+  string balance = 1;
+}
+
+message GetERC721OwnerRequest {
+  uint64 chain_id = 1;
+  string token_address = 2;
+  string token_id = 3;
+}
+
+message GetERC721OwnerResponse {
+  string owner = 1;
+}
+
+message GetERC1155BalanceRequest {
+  uint64 chain_id = 1;
+  string owner = 2;
+  string token_address = 3;
+  string token_id = 4;
+}
+
+message GetERC1155BalanceResponse {
+  string balance = 1;
+}
+
+// Token messages.
+message GetTokensForOwnerRequest {
+  uint64 chain_id = 1;
+  string owner = 2;
+}
+
+message GetTokensForOwnerResponse {
+  repeated TokenBalance tokens = 1;
+}
+
+message GetNFTsForOwnerRequest {
+  uint64 chain_id = 1;
+  string owner = 2;
+}
+
+message GetNFTsForOwnerResponse {
+  repeated NFTOwnership nfts = 1;
+}
+
+message GetTokenMetadataRequest {
+  uint64 chain_id = 1;
+  string token_address = 2;
+}
+
+message GetTokenMetadataResponse {
+  TokenMetadata metadata = 1;
+}
+
+// Transfer messages.
+message GetTransfersRequest {
+  uint64 chain_id = 1;
+  string address = 2;
+  optional string token_address = 3;
+  optional int32 token_type = 4;
+  optional uint64 from_block = 5;
+  optional uint64 to_block = 6;
+  int32 limit = 7;
+  int32 offset = 8;
+  string direction = 9; // "incoming", "outgoing", "both"
+}
+
+message GetTransfersResponse {
+  repeated Transfer transfers = 1;
+  // Every matching transfer, not just this page.
+  int32 total = 2;
+}
+
+message StreamTransfersRequest {
+  uint64 chain_id = 1;
+  string address = 2;
+}
+
+// Shared types.
+message Transfer {
+  uint64 chain_id = 1;
+  uint64 block_number = 2;
+  string block_hash = 3;
+  string tx_hash = 4;
+  uint32 tx_index = 5;
+  uint32 log_index = 6;
+  string from = 7;
+  string to = 8;
+  string token_address = 9;
+  string token_id = 10;
+  string value = 11;
+  int32 token_type = 12;
+  int64 timestamp = 13;
+}
+
+message TokenBalance {
+  uint64 chain_id = 1;
+  string owner = 2;
+  string token_address = 3;
+  int32 token_type = 4;
+  string balance = 5;
+  // Set for ERC-1155 positions.
+  string token_id = 6;
+}
+
+message NFTOwnership {
+  uint64 chain_id = 1;
+  string owner = 2;
+  string token_address = 3;
+  string token_id = 4;
+  uint64 block_number = 5;
+}
+
+message TokenMetadata {
+  uint64 chain_id = 1;
+  string address = 2;
+  string name = 3;
+  string symbol = 4;
+  uint32 decimals = 5;
+  int32 token_type = 6;
+  string total_supply = 7;
+  string logo_uri = 8;
+}
+
+// Chain messages. A chain outside the EVM has chain_id 0 and its CAIP-2 id
+// in `chain`.
+message GetSyncStatusRequest {
+  uint64 chain_id = 1;
+  // Wins over chain_id when set.
+  string chain = 2;
+}
+
+message GetSyncStatusResponse {
+  uint64 chain_id = 1;
+  uint64 last_block = 2;
+  string last_hash = 3;
+  uint64 target_block = 4;
+  bool is_syncing = 5;
+  string chain = 6;
+}
+
+message ListChainsRequest {}
+
+message ListChainsResponse {
+  repeated ChainInfo chains = 1;
+}
+
+message ChainInfo {
+  uint64 chain_id = 1;
+  string name = 2;
+  string adapter = 3;
+  bool is_healthy = 4;
+  uint64 last_block = 5;
+  bool is_syncing = 6;
+  string chain = 7;
+}
+
+// Holdings messages.
+message GetHoldingsRequest {
+  string chain = 1;
+  string address = 2;
+}
+
+message AssetHolding {
+  string asset = 1;
+  string kind = 2;
+  string amount = 3;
+  optional string name = 4;
+  optional string symbol = 5;
+  optional uint32 decimals = 6;
+}
+
+message GetHoldingsResponse {
+  string chain = 1;
+  string address = 2;
+  uint64 block_number = 3;
+  // The native currency first, then each asset held.
+  repeated AssetHolding holdings = 4;
+}
+
+message GetBalanceRequest {
+  string chain = 1;
+  string address = 2;
+  // Empty: the native currency.
+  string asset = 3;
+}
+
+message GetBalanceResponse {
+  string chain = 1;
+  string address = 2;
+  string asset = 3;
+  string balance = 4;
+  uint64 block_number = 5;
+}
+
+message GetUtxosRequest {
+  string chain = 1;
+  string address = 2;
+  // "<txid>:<index>": the page after it.
+  string after = 3;
+  uint32 limit = 4;
+}
+
+message Utxo {
+  string txid = 1;
+  uint32 index = 2;
+  uint64 value = 3;
+  uint64 height = 4;
+  bool coinbase = 5;
+}
+
+message GetUtxosResponse {
+  string chain = 1;
+  string address = 2;
+  uint64 block_number = 3;
+  repeated Utxo utxos = 4;
+  // Set when there may be more: pass as `after`.
+  string next = 5;
+}
+
+message GetActivityRequest {
+  string chain = 1;
+  string address = 2;
+  // "<block>:<tx index>": the page before it.
+  string before = 3;
+  uint32 limit = 4;
+}
+
+message Activity {
+  uint64 block_number = 1;
+  int64 timestamp = 2;
+  string txid = 3;
+  uint32 tx_index = 4;
+  string asset = 5;
+  string received = 6;
+  string sent = 7;
+}
+
+message GetActivityResponse {
+  string chain = 1;
+  string address = 2;
+  uint64 window_seconds = 3;
+  // The first block whose activity is kept.
+  uint64 since_block = 4;
+  repeated Activity activity = 5;
+  // Set when there may be more: pass as `before`.
+  string next = 6;
+}
+
+message GetAssetOwnerRequest {
+  string chain = 1;
+  string asset = 2;
+}
+
+message GetAssetOwnerResponse {
+  string chain = 1;
+  string asset = 2;
+  // Empty: no owner.
+  string owner = 3;
+}

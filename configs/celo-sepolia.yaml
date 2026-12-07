@@ -1,0 +1,36 @@
+# Celo Sepolia, archive, from its L2 genesis, following Ethereum Sepolia: kona derives the blocks
+# from Celo Sepolia's batches, EigenDA certificates resolved by megarpc's EigenDA layer (EigenDA's
+# Sepolia relay for recent blobs, Celo's hosted eigenda-proxy for the payloads the relay has pruned,
+# every payload checked against its certificate's KZG commitment and kept under the datadir's
+# eigenda/).
+#
+#   cargo run --release -p megarpc -- -config configs/celo-sepolia.yaml
+
+chains:
+  - chain_id: 11142220
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/celo-sepolia/reth
+      mode: archive
+      p2p_port: 30303
+      head:
+        source: native
+      l1:
+        rpc: https://ethereum-sepolia-rpc.publicnode.com
+        beacon: https://ethereum-sepolia-beacon-api.publicnode.com
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/celo-sepolia/rocksdb
+  sqlite:
+    path: /data/megarpc/celo-sepolia/megarpc.db
+
+api:
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+
+log:
+  level: info
+  format: json

@@ -1,0 +1,171 @@
+[package]
+name = "reth-optimism-flashblocks"
+version = "2.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+homepage = "https://paradigmxyz.github.io/reth"
+repository = "https://github.com/paradigmxyz/reth"
+description = "op-reth's flashblocks: a sequencer's preconfirmed sub-blocks, built into a pending block (megarpc: on reth v2.11 and evm2)"
+publish = false
+
+[dependencies]
+# reth
+reth-optimism-primitives = { workspace = true, features = ["serde"] }
+reth-optimism-evm = { workspace = true, features = ["std"] }
+reth-chain-state = { workspace = true, features = ["serde"] }
+reth-primitives-traits = { workspace = true, features = ["serde"] }
+reth-engine-primitives = { workspace = true, features = ["std"] }
+reth-execution-types = { workspace = true, features = ["serde"] }
+reth-evm = { workspace = true, features = ["std"] }
+evm2.workspace = true
+reth-optimism-payload-builder.workspace = true
+reth-rpc-eth-types.workspace = true
+reth-errors.workspace = true
+reth-payload-primitives.workspace = true
+reth-storage-api.workspace = true
+reth-tasks.workspace = true
+reth-metrics.workspace = true
+reth-trie-common.workspace = true
+
+# alloy
+alloy-eips = { workspace = true, features = ["serde"] }
+alloy-primitives = { workspace = true, features = ["serde"] }
+alloy-rpc-types-engine = { workspace = true, features = ["serde"] }
+alloy-rpc-types.workspace = true
+alloy-consensus.workspace = true
+
+# op-alloy
+op-alloy-consensus.workspace = true
+op-alloy-rpc-types-engine = { workspace = true, features = ["k256"] }
+
+# io
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+rustls = { workspace = true, features = ["aws-lc-rs"] }
+serde_json.workspace = true
+url.workspace = true
+futures-util.workspace = true
+brotli = { workspace = true, features = ["std"] }
+
+# debug
+tracing.workspace = true
+metrics.workspace = true
+
+# errors
+eyre.workspace = true
+
+ringbuffer.workspace = true
+derive_more.workspace = true
+
+[dev-dependencies]
+reth-optimism-node.workspace = true
+test-case.workspace = true
+# `start_paused` test runtimes, for the websocket idle-timeout tests.
+tokio = { workspace = true, features = ["test-util"] }
+alloy-consensus.workspace = true
+alloy-network.workspace = true
+alloy-signer-local.workspace = true
+op-revm.workspace = true
+reth-optimism-chainspec = { workspace = true, features = ["superchain-configs"] }
+reth-provider = { workspace = true, features = ["test-utils"] }
+
+# Upstream's workspace lints (megarpc: copied, as the crate is outside OP's workspace).
+[lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+unnameable_types = "warn"
+rust_2024_incompatible_pat = "warn"
+
+[lints.rustdoc]
+all = "warn"
+
+[lints.clippy]
+# warn-level lints
+all = { level = "warn", priority = -1 }
+borrow_as_ptr = "warn"
+branches_sharing_code = "warn"
+clear_with_drain = "warn"
+cloned_instead_of_copied = "warn"
+collection_is_never_read = "warn"
+dbg_macro = "warn"
+derive_partial_eq_without_eq = "warn"
+double_must_use = "allow"
+redundant_field_names = "allow"
+doc_markdown = "warn"
+empty_line_after_doc_comments = "warn"
+empty_line_after_outer_attr = "warn"
+enum_glob_use = "warn"
+equatable_if_let = "warn"
+explicit_into_iter_loop = "warn"
+explicit_iter_loop = "warn"
+flat_map_option = "warn"
+from_iter_instead_of_collect = "warn"
+if_not_else = "warn"
+if_then_some_else_none = "warn"
+implicit_clone = "warn"
+imprecise_flops = "warn"
+iter_on_empty_collections = "warn"
+iter_on_single_items = "warn"
+iter_with_drain = "warn"
+iter_without_into_iter = "warn"
+large_stack_frames = "warn"
+manual_assert = "warn"
+manual_clamp = "warn"
+manual_is_variant_and = "warn"
+manual_string_new = "warn"
+match_same_arms = "warn"
+missing_const_for_fn = "warn"
+mutex_integer = "warn"
+naive_bytecount = "warn"
+needless_bitwise_bool = "warn"
+needless_continue = "warn"
+needless_for_each = "warn"
+needless_pass_by_ref_mut = "warn"
+nonstandard_macro_braces = "warn"
+option_as_ref_cloned = "warn"
+option_if_let_else = "warn"
+or_fun_call = "warn"
+path_buf_push_overwrite = "warn"
+read_zero_byte_vec = "warn"
+redundant_clone = "warn"
+redundant_else = "warn"
+single_char_pattern = "warn"
+string_lit_as_bytes = "warn"
+string_lit_chars_any = "warn"
+suboptimal_flops = "warn"
+suspicious_operation_groupings = "warn"
+trailing_empty_array = "warn"
+trait_duplication_in_bounds = "warn"
+transmute_undefined_repr = "warn"
+trivial_regex = "warn"
+tuple_array_conversions = "warn"
+type_repetition_in_bounds = "warn"
+uninhabited_references = "warn"
+unnecessary_self_imports = "warn"
+unnecessary_struct_initialization = "warn"
+unnested_or_patterns = "warn"
+unused_peekable = "warn"
+unused_rounding = "warn"
+use_self = "warn"
+useless_let_if_seq = "warn"
+while_float = "warn"
+zero_sized_map_values = "warn"
+
+# allow-level lints
+as_ptr_cast_mut = "allow"
+cognitive_complexity = "allow"
+debug_assert_with_mut_call = "allow"
+# Enabled per module where the system clock is banned; see `clippy.toml`.
+disallowed_methods = "allow"
+fallible_impl_from = "allow"
+future_not_send = "allow"
+needless_collect = "allow"
+non_send_fields_in_send_ty = "allow"
+redundant_pub_crate = "allow"
+result_large_err = "allow"
+significant_drop_in_scrutinee = "allow"
+significant_drop_tightening = "allow"
+too_long_first_doc_paragraph = "allow"

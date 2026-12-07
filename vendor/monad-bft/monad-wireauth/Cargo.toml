@@ -1,0 +1,40 @@
+[package]
+name = "monad-wireauth"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+monad-executor = { workspace = true }
+monad-secp = { workspace = true }
+
+aegis = { workspace = true }
+blake3 = { workspace = true }
+bytes = { workspace = true }
+hex = { workspace = true }
+lru = { workspace = true }
+secp256k1 = { workspace = true, features = ["rand", "global-context"] }
+serde = { workspace = true, features = ["derive"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+zerocopy = { workspace = true, features = ["derive"] }
+zeroize = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+clap = { workspace = true, features = ["derive"] }
+criterion = { workspace = true }
+insta = { workspace = true, features = ["yaml"] }
+monoio = { workspace = true, features = ["sync", "macros"] }
+proptest = { workspace = true }
+rstest = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+tikv-jemallocator = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+[[bench]]
+name = "manager_bench"
+harness = false
+
+[[example]]
+name = "demo"

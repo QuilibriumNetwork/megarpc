@@ -1,0 +1,80 @@
+[package]
+name = "monad-raptorcast"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# this is necessary for criterion bench options
+# https://bheisler.github.io/criterion.rs/book/faq.html#cargo-bench-gives-unrecognized-option-errors-for-valid-command-line-options
+[lib]
+bench = false
+
+[dependencies]
+monad-compress = { workspace = true }
+monad-crypto = { workspace = true }
+monad-dataplane = { workspace = true }
+monad-executor = { workspace = true }
+monad-executor-glue = { workspace = true }
+monad-leanudp = { workspace = true }
+monad-merkle = { workspace = true }
+monad-node-config = { workspace = true }
+monad-peer-discovery = { workspace = true }
+monad-peer-score = { workspace = true }
+monad-raptor = { workspace = true }
+monad-secp = { workspace = true }
+monad-types = { workspace = true }
+monad-validator = { workspace = true }
+monad-wireauth = { workspace = true }
+
+alloy-primitives = { workspace = true }
+alloy-rlp = { workspace = true }
+bitvec = { workspace = true }
+bytes = { workspace = true }
+fixed = { workspace = true }
+futures = { workspace = true }
+governor = { workspace = true }
+hex = { workspace = true }
+indexmap = { workspace = true }
+iset = { workspace = true }
+itertools = { workspace = true }
+lru = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+tracing = { workspace = true }
+zerocopy = { workspace = true }
+
+[dev-dependencies]
+
+clap = { workspace = true, features = ["derive"] }
+criterion = { workspace = true }
+eyre = { workspace = true }
+futures-util = { workspace = true }
+humantime = { workspace = true }
+insta = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry-otlp = { workspace = true, features = ["metrics", "grpc-tonic"] }
+opentelemetry-semantic-conventions = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["rt-tokio"] }
+rstest = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+tikv-jemallocator = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util"] }
+toml = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+[[bench]]
+name = "raptor_bench"
+harness = false
+
+[[bench]]
+name = "encode_bench"
+harness = false
+
+[[example]]
+name = "service"
+
+[[example]]
+name = "latency"

@@ -1,0 +1,39 @@
+[package]
+name = "alethia-reth-evm"
+version = "1.4.1"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+serde = ["dep:serde"]
+std = [
+    "alethia-reth-primitives/std",
+    "reth-evm/std",
+    "reth-evm-ethereum/std",
+]
+
+[dependencies]
+alethia-reth-primitives = { path = "../primitives", default-features = false }
+alloy-consensus = { workspace = true }
+evm2 = { workspace = true }
+evm2-macros = { workspace = true }
+alloy-primitives = { workspace = true }
+reth-evm = { workspace = true }
+reth-evm-ethereum = { workspace = true }
+serde = { workspace = true, optional = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# The cross-client zk gas vectors (megarpc addition).
+serde = { workspace = true }
+serde_json = { workspace = true }
+alloy-primitives = { workspace = true, features = ["serde"] }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

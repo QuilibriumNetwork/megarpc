@@ -1,0 +1,105 @@
+[package]
+name = "megarpc-chain-op"
+description = "The OP Stack family: an embedded op-reth node feeding megarpc's indexer, kept at the tip by kona (L1 derivation and the sequencer's gossip) in process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-node-core.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+alloy-op-evm.workspace = true
+alloy-op-hardforks.workspace = true
+op-revm.workspace = true
+op-alloy-consensus.workspace = true
+op-alloy-network.workspace = true
+reth-chainspec.workspace = true
+reth-node-api.workspace = true
+reth-node-builder.workspace = true
+reth-optimism-chainspec = { workspace = true, features = ["superchain-configs"] }
+reth-optimism-evm.workspace = true
+reth-optimism-node.workspace = true
+reth-optimism-primitives.workspace = true
+reth-primitives-traits.workspace = true
+reth-rpc-builder.workspace = true
+# OP Mainnet's Bedrock state import.
+reth-cli-commands.workspace = true
+reth-config.workspace = true
+reth-db.workspace = true
+reth-db-api.workspace = true
+reth-db-common.workspace = true
+reth-node-core.workspace = true
+reth-provider.workspace = true
+reth-stages.workspace = true
+reth-stages-types.workspace = true
+reth-trie.workspace = true
+reth-trie-db.workspace = true
+reth-tasks.workspace = true
+alloy-genesis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+kona-disc.workspace = true
+kona-genesis.workspace = true
+kona-gossip.workspace = true
+kona-node-service.workspace = true
+kona-peers.workspace = true
+kona-providers-alloy.workspace = true
+kona-registry.workspace = true
+
+alloy-consensus.workspace = true
+alloy-eips.workspace = true
+alloy-primitives.workspace = true
+alloy-provider.workspace = true
+alloy-rpc-client.workspace = true
+alloy-transport.workspace = true
+kona-sources.workspace = true
+tower = { workspace = true, features = ["util"] }
+alloy-rpc-types-engine.workspace = true
+
+eyre.workspace = true
+# kona-disc signs with enr's k256.
+discv5.workspace = true
+enr = { workspace = true, features = ["k256"] }
+libp2p = { workspace = true, features = ["secp256k1"] }
+rand = { workspace = true, features = ["thread_rng"] }
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+# OP publishes its Bedrock state dump compressed.
+zstd.workspace = true
+kona-derive.workspace = true
+
+[dev-dependencies]
+megarpc-api.workspace = true
+
+kona-derive.workspace = true
+kona-hardforks.workspace = true
+kona-protocol.workspace = true
+kona-providers-local.workspace = true
+op-alloy = { workspace = true, features = ["consensus", "rpc-types"] }
+op-alloy-rpc-types.workspace = true
+op-alloy-rpc-types-engine.workspace = true
+reth-db = { workspace = true, features = ["mdbx"] }
+reth-trie-common.workspace = true
+reth-e2e-test-utils.workspace = true
+reth-evm.workspace = true
+reth-optimism-payload-builder.workspace = true
+reth-rpc-eth-api.workspace = true
+evm2.workspace = true
+
+alloy-rpc-types-eth.workspace = true
+alloy-signer-local.workspace = true
+async-trait.workspace = true
+serde_yaml_ng.workspace = true
+tempfile.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }

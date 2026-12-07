@@ -1,0 +1,40 @@
+[package]
+name = "megarpc-chain-bitcoin"
+description = "Bitcoin for megarpc: Bitcoin Core's kernel in process, fed by megarpc's P2P client, its chain into the holdings store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+bitcoinkernel.workspace = true
+bitcoin.workspace = true
+brc20-prog.workspace = true
+bip324.workspace = true
+ordinals.workspace = true
+
+alloy-primitives.workspace = true
+async-trait.workspace = true
+eyre.workspace = true
+futures.workspace = true
+postcard.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, features = ["std"] }
+socket2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tracing-subscriber.workspace = true

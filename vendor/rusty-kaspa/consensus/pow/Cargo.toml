@@ -1,0 +1,41 @@
+[package]
+name = "kaspa-pow"
+description = "Kaspa proof-of-work"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+wasm32-sdk = []
+
+[dependencies]
+js-sys = { version = "0.3.77", default-features = false }
+kaspa-consensus-core = { path = "../core" }
+kaspa-consensus-client = { path = "../client" }
+kaspa-hashes = { path = "../../crypto/hashes" }
+kaspa-math = { path = "../../math" }
+kaspa-utils = { path = "../../utils" }
+wasm-bindgen = { version = "0.2.100", default-features = false }
+workflow-wasm = { version = "0.18.0" }
+num = { version = "0.4.1" }
+
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false }
+
+[[bench]]
+name = "bench"
+harness = false
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

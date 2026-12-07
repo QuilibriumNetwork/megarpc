@@ -1,0 +1,63 @@
+[package]
+name = "kaspa-p2p-lib"
+description = "Kaspa p2p library"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[lib]
+path = "./src/lib.rs"
+
+[dependencies]
+kaspa-core = { path = "../../core" }
+kaspa-consensus-core = { path = "../../consensus/core" }
+kaspa-mining-errors = { path = "../../mining/errors" }
+kaspa-hashes = { path = "../../crypto/hashes" }
+kaspa-math = { path = "../../math" }
+kaspa-utils = { path = "../../utils", features = ["peer-id"] }
+kaspa-utils-tower = { path = "../../utils/tower" }
+borsh = { version = "1.5.1", features = ["derive", "rc"], default-features = false }
+ctrlc = { version = "3.4.1" }
+futures = { version = "0.3.29", features = ["alloc"] }
+h2 = { version = "0.4.6" }
+itertools = { version = "0.13.0", default-features = false }
+log = { version = "0.4.20", default-features = false }
+parking_lot = { version = "0.12.1" }
+prost = { version = "0.14.3" }
+rand = { version = "0.8.5" }
+seqlock = { version = "0.2.0" }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+thiserror = { version = "2.0.18", default-features = false }
+tokio = { version = "1.42.1", features = ["sync", "rt-multi-thread", "macros", "signal"] }
+tokio-stream = { version = "0.1.14", features = ["net"] }
+tonic = { version = "0.14.5", features = ["tls-webpki-roots", "gzip", "transport"] }
+tonic-prost = { version = "0.14.5" }
+uuid = { version = "1.16.0", default-features = false }
+
+[build-dependencies]
+tonic-prost-build = { version = "0.14.5" }
+
+[dev-dependencies]
+hex = { version = "0.4.3", features = ["serde"] }
+
+[[bin]]
+name = "kaspa_p2p_client"
+path = "./src/bin/client.rs"
+
+[[bin]]
+name = "kaspa_p2p_server"
+path = "./src/bin/server.rs"
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

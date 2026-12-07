@@ -1,0 +1,57 @@
+# Gnosis mainnet, archive, executed from genesis: history before the merge
+# from the Gnosis core devs' ERA1 archive (blocks 0 to 39.3M, about 520 GB
+# to download), the rest from Gnosis peers, and the chain head from the
+# embedded beacon light client (Gnosis's preset). Plan for 1 TB+ of NVMe.
+#
+#   cargo run --release -p megarpc -- -config configs/gnosis.yaml
+#
+# Before the first start, set head.checkpoint to a recent finalized Gnosis
+# beacon block root you trust (Gnosis sync committee periods are about 11
+# hours; the light client needs one under 14 days old). After that the node
+# keeps its own checkpoint in <datadir>/lightclient-checkpoint.
+
+chains:
+  - chain_id: 100
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/gnosis/reth
+      mode: archive
+      era:
+        enabled: true
+        # reth picks the file format from the URL; the query says ERA1.
+        url: https://gc-era.gnosiscoredevs.io/?era1
+      p2p_port: 30313
+      head:
+        source: helios
+        beacon_rpcs:
+          - https://gnosis-beacon-api.publicnode.com
+          - https://rpc-gbc.gnosischain.com
+        checkpoint: "0x0000000000000000000000000000000000000000000000000000000000000000"
+        rpcs:
+          - https://rpc.gnosischain.com
+        fallback: rpc_follow
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/gnosis/rocksdb
+  sqlite:
+    path: /data/megarpc/gnosis/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

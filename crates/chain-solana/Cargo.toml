@@ -1,0 +1,56 @@
+[package]
+name = "megarpc-chain-solana"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+agave-validator.workspace = true
+solana-accounts-db.workspace = true
+solana-core.workspace = true
+solana-geyser-plugin-manager.workspace = true
+solana-ledger.workspace = true
+solana-runtime.workspace = true
+solana-keypair = "4.0.0"
+solana-version = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+
+agave-geyser-plugin-interface = "=5.0.0"
+alloy-primitives.workspace = true
+async-trait.workspace = true
+eyre.workspace = true
+futures.workspace = true
+solana-pubkey = { version = "4.3.0", default-features = false, features = ["curve25519", "sha2"] }
+solana-message = "5.1.0"
+tokio = { workspace = true, features = ["time"] }
+bs58.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+hex-literal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+caps = "0.5.6"
+
+[dev-dependencies]
+base64.workspace = true
+solana-instruction = "4.0.0"
+solana-rpc-client = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", default-features = false }
+solana-signer = "4.0.0"
+solana-system-interface = { version = "3.3.0", features = ["alloc", "bincode", "serde", "wincode"] }
+solana-test-validator = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-transaction = "5.0.0"
+spl-token-interface = "3.0.0"
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+tempfile.workspace = true
+serde_json.workspace = true
+zstd.workspace = true

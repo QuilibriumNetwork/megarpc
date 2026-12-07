@@ -1,0 +1,41 @@
+[package]
+name = "monad-wal"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# this is necessary for criterion bench options
+# https://bheisler.github.io/criterion.rs/book/faq.html#cargo-bench-gives-unrecognized-option-errors-for-valid-command-line-options
+[lib]
+bench = false
+
+[dependencies]
+monad-types = { workspace = true }
+monad-wal-derive = { workspace = true }
+
+bytes = { workspace = true }
+tracing = { workspace = true }
+
+[build-dependencies]
+
+[dev-dependencies]
+monad-bls = { workspace = true }
+monad-crypto = { workspace = true }
+monad-eth-types = { workspace = true }
+monad-executor-glue = { workspace = true }
+monad-secp = { workspace = true }
+monad-types = { workspace = true }
+
+clap = { workspace = true, features = ["derive"] }
+criterion = { workspace = true }
+dateparser = { workspace = true }
+itertools = { workspace = true }
+rayon = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+test-case = { workspace = true }
+
+[[bench]]
+name = "raw_bench"
+harness = false

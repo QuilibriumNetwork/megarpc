@@ -1,0 +1,97 @@
+[package]
+name = "megarpc-chain-arbitrum"
+description = "Arbitrum One: an embedded reth node with ArbOS's execution rules feeding megarpc's indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-node-core.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+alloy-consensus = { workspace = true, features = ["serde", "k256"] }
+alloy-eips = { workspace = true, features = ["serde", "kzg"] }
+alloy-genesis.workspace = true
+alloy-network.workspace = true
+alloy-primitives = { workspace = true, features = ["serde"] }
+alloy-rlp = { workspace = true, features = ["derive"] }
+alloy-rpc-types-engine.workspace = true
+alloy-rpc-types-eth = { workspace = true, features = ["serde"] }
+alloy-signer.workspace = true
+alloy-signer-local.workspace = true
+alloy-serde.workspace = true
+alloy-sol-types.workspace = true
+alloy-trie.workspace = true
+brotli = { workspace = true, features = ["std"] }
+bytes.workspace = true
+evm2.workspace = true
+evm2-macros.workspace = true
+eyre.workspace = true
+futures.workspace = true
+libc.workspace = true
+reth-chainspec.workspace = true
+reth-cli-commands.workspace = true
+reth-codecs.workspace = true
+reth-config.workspace = true
+reth-consensus.workspace = true
+reth-consensus-common.workspace = true
+reth-db.workspace = true
+reth-db-api.workspace = true
+reth-db-common.workspace = true
+reth-engine-primitives.workspace = true
+reth-ethereum-consensus.workspace = true
+reth-ethereum-engine-primitives.workspace = true
+reth-network-peers.workspace = true
+reth-node-api.workspace = true
+reth-node-builder.workspace = true
+reth-node-core.workspace = true
+reth-payload-builder.workspace = true
+reth-payload-builder-primitives.workspace = true
+reth-payload-primitives.workspace = true
+reth-evm.workspace = true
+reth-evm-ethereum.workspace = true
+reth-execution-types.workspace = true
+reth-network.workspace = true
+reth-primitives-traits = { workspace = true, features = ["serde", "reth-codec"] }
+reth-provider.workspace = true
+reth-prune-types.workspace = true
+reth-rpc.workspace = true
+reth-rpc-convert.workspace = true
+reth-rpc-eth-types.workspace = true
+reth-stages.workspace = true
+reth-storage-api.workspace = true
+reth-tasks.workspace = true
+reth-transaction-pool.workspace = true
+reth-trie.workspace = true
+reth-trie-common.workspace = true
+reth-trie-db.workspace = true
+rustls = { workspace = true, features = ["ring", "std"] }
+rustls-platform-verifier.workspace = true
+serde = { workspace = true, features = ["derive"] }
+snap.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+# Stylus programs' WebAssembly (the version wasmtime brings).
+wasmparser = { version = "0.236.1", default-features = false, features = ["std", "validate", "features"] }
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+tracing.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+reth-db = { workspace = true, features = ["mdbx"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
+# Test programs for Stylus, written as WebAssembly text.
+wat = "1.236.1"

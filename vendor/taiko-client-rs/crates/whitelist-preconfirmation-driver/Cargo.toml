@@ -1,0 +1,61 @@
+[package]
+name = "taiko-client-whitelist-preconfirmation-driver"
+description = "Taiko whitelist preconfirmation gossip: libp2p network, envelope validation and import (taiko-client-rs, vendored)"
+version = "2.3.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "whitelist_preconfirmation_driver"
+
+[dependencies]
+alethia-reth-consensus = { path = "../../../alethia-reth/crates/consensus" }
+alethia-reth-primitives = { path = "../../../alethia-reth/crates/primitives" }
+alloy-consensus = { workspace = true }
+alloy-eips = { workspace = true }
+alloy-primitives = { workspace = true }
+alloy-provider = { workspace = true }
+alloy-rpc-types = { workspace = true, features = ["eth", "engine"] }
+alloy-rpc-types-engine = { workspace = true, features = ["ssz"] }
+alloy-signer = { workspace = true }
+alloy-signer-local = { workspace = true }
+arc-swap = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true, features = ["ws"] }
+bindings = { package = "taiko-client-bindings", path = "../bindings" }
+bytes = { workspace = true }
+discv5 = { workspace = true, features = ["libp2p"] }
+driver = { package = "taiko-client-driver", path = "../driver" }
+enr = { workspace = true }
+flate2 = { workspace = true }
+futures = { workspace = true }
+hashlink = { workspace = true }
+http = { workspace = true }
+http-body = { workspace = true }
+http-body-util = { workspace = true }
+jsonwebtoken = { workspace = true }
+kona-disc = { workspace = true }
+kona-gossip = { workspace = true }
+kona-peers = { workspace = true }
+libp2p = { workspace = true, features = ["tcp", "dns", "gossipsub", "ping", "identify", "noise", "secp256k1", "yamux", "macros", "tokio"] }
+once_cell = { workspace = true }
+prometheus = { workspace = true }
+protocol = { package = "taiko-client-protocol", path = "../protocol" }
+rpc = { package = "taiko-client-rpc", path = "../rpc" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+snap = { workspace = true }
+ssz = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tower-http = { workspace = true, features = ["cors"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

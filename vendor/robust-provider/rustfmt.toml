@@ -1,0 +1,5 @@
+# Upstream's rustfmt settings that stable rustfmt supports (upstream formats with
+# nightly and also wraps comments and groups imports by crate).
+reorder_imports = true
+use_small_heuristics = "Max"
+use_field_init_shorthand = true

@@ -1,0 +1,39 @@
+{
+  "name": "@megarpc/private",
+  "version": "0.1.0",
+  "description": "Private queries to megarpc: balances and holdings by PIR, everything else anonymously, as an EIP-1193 provider and a viem transport",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/src/node.d.ts",
+      "browser": "./dist/src/web.js",
+      "default": "./dist/src/node.js"
+    },
+    "./viem": {
+      "types": "./dist/src/viem.d.ts",
+      "default": "./dist/src/viem.js"
+    }
+  },
+  "files": ["dist/src", "wasm"],
+  "scripts": {
+    "build:wasm": "sh scripts/build-wasm.sh",
+    "build": "tsc -p tsconfig.json",
+    "example:viem": "node dist/examples/viem.js",
+    "example:ethers": "node dist/examples/ethers.js",
+    "smoke": "node dist/test/smoke.js",
+    "test:browser": "node dist/test/browser-run.js"
+  },
+  "peerDependencies": {
+    "viem": "^2.58.10"
+  },
+  "peerDependenciesMeta": {
+    "viem": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "ethers": "6.17.0",
+    "typescript": "5.9.3",
+    "viem": "2.58.10"
+  }
+}

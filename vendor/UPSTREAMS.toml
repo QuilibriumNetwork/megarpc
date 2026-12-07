@@ -1,0 +1,374 @@
+# Code vendored from other projects: where it came from, at which commit,
+# and under which license. Edits made here are listed per entry.
+
+[helios-consensus-core]
+upstream = "https://github.com/a16z/helios"
+path = "ethereum/consensus-core"
+commit = "2af9b41887e069144ee56cd710f3ddca195473f8"
+license = "MIT"
+changes = [
+  "imports alloy_primitives directly instead of the alloy umbrella crate",
+  "builds as a megarpc workspace member; wasm32 dependencies dropped",
+]
+
+[alethia-reth]
+upstream = "https://github.com/taikoxyz/alethia-reth"
+path = "crates"
+commit = "0fb47d966f290c032e0ce88bdc8877121768d253" # v1.4.1
+license = "MIT"
+changes = [
+  "ported from reth f2eecc65 (2.4.x) to reth tag v2.7.0, with revm 43.0.3, alloy-evm 0.39.0, alloy 2.5.0 and reth-codecs/primitives-traits 0.8 (following open PR #241 where it applies)",
+  "kept: chainspec, primitives, evm, block, consensus, payload, db, rpc (engine validator, Taiko engine API V2, taiko_/taikoAuth_), rpc-types, node (TaikoNode, components, add-ons, DebugNode)",
+  "removed: the proof-history sidecar, rpc/src/{debug.rs, eth/proofs.rs, proof_state.rs} and reth-optimism-trie; the cli crate and binary (TaikoTables moved to alethia-reth-db::tables); the prover feature (reth v2.7.0 removed HashedStorage::wiped, which its output relied on); the reth umbrella dependency, replaced by direct reth crates",
+  "API adaptations: Receipt::calculate_receipt_root_no_memo, reth_tasks::CancelOnDrop, into_evm_state_provider() for EVM reads, the single-OverlayManager validator builder",
+  "behavior fix: TaikoStateRootStrategy (from PR #241, extended) roots synchronous-mode and all pre-EIP-6780 (pre-Unzen) blocks through the parent state provider, so destroyed contracts' storage is deleted in the root, the in-memory overlay and the database, as on reth 2.4",
+  "test-only signer dependencies moved to dev-dependencies; six state-root tests and a node launch test added",
+  "in megarpc's workspace: each crate keeps version 1.4.1 and the MIT license; `default-features = false` dropped on workspace dependencies whose workspace entry keeps default features",
+  "then ported from reth v2.7.0 (revm 43, alloy-evm 0.39) to reth tag v2.11.0 and evm2 (DaniPopes/evm2@66687c18, through reth's patch): the evm crate is rebuilt as an evm2 type family (TaikoEvmTypes; TaikoEvm = evm2::Evm<TaikoEvmTypes>; TaikoEvmExt holds the anchor context and zk gas meter) running evm2's Ethereum transaction handlers with Taiko hooks (anchor buys no gas, base fee split between coinbase and treasury, never burned)",
+  "zk gas metering moved from revm's custom frame loop and ZkGasInspector into Unzen's instruction table (every Osaka opcode wrapped in a metering instruction, revm's per-step charge reproduced, including spend-all on OutOfGas and the MemoryOOG failed-charge undo) and a metering precompile provider, so it is identical with or without an inspector; zk_gas::adapter, evm::execution and the alloy-evm wrapper removed",
+  "block executor reimplemented on evm2 (BlockState, executor-owned state hook, BAL plumbing, EIP-2935/4788 system calls via Evm::system_call at the Osaka gas cap); the anchor system-call side channel and its encoding replaced by TaikoAnchorEvm::apply_anchor_pre_execution",
+  "API adaptations: EthEvmEnv-based TaikoEvmEnv, TaikoExecutorSpec now extends EthereumHardforks (alloy-evm's EthExecutorSpec is gone), Taiko db tables defined without reth's tables! macro (it now only defines reth's own tables), payload state-root task finished through finish_with_state_root, EthApiFor<N>",
+  "TaikoStateRootStrategy kept: reth v2.11.0's sparse-trie input (evm2 StateUpdate) still drops destroyed-account storage; its test now runs a real pre-Cancun SELFDESTRUCT",
+  "RPC-only difference: Taiko's fee hooks honor evm2's FEE_CHARGE feature, which reth v2.11.0 removes for eth_call/eth_estimateGas (revm-era Taiko ignored revm's disable_fee_charge)",
+  "tests: 5 ZkGasInspector-internal tests and the anchor-encoding test removed; 4 zk gas tests added (two memory-OOG values, Unzen table vs Osaka opcode set, a 400-program Unzen-vs-Osaka differential run); see PORT_REPORT.md",
+  "payload: builder::execution (and execute_provided_transactions, ExecutionOutcome) made public, so megarpc's derivation check builds blocks with the payload builder's own transaction loop",
+  "upstream reviewed through main fce87ef (2026-11-16): v1.5.0's zk gas spawn-charging change (#239) is what the cross-client vectors check, and they pass; #261 (mempool selection after a zk gas overflow) and #269 (32-bit targets) are not ported; the rest is the prover and proof-history code this port drops, dependency bumps, tests and CI",
+  "manifests: dependencies the evm2 port left unused dropped (chainspec: reth-evm, reth-primitives; evm: alethia-reth-chainspec)",
+  "tests: two account literals (payload zk gas vectors, rpc state root) fill the rest with defaults, as reth's account-ext feature (on for the Avalanche C-Chain) adds a field",
+  "zk gas: Taiko's cross-client vectors (taiko-mono testdata/zk_gas_vectors, meter and harness layers) run in evm/src/zk_gas/vectors.rs and the block layer in payload/src/builder/zk_gas_vectors.rs; two halting-step charges fixed to match revm: SLOTNUM/DUPN/SWAPN/EXCHANGE are metered and halt NotActivated after their static gas, and CREATE2 on a three-item stack pays initcode and memory gas before the salt underflow (see PORT_REPORT.md)",
+]
+
+[taiko-client-rs]
+upstream = "https://github.com/taikoxyz/taiko-mono"
+path = "packages/taiko-client-rs/crates/{bindings,protocol,rpc,driver,whitelist-preconfirmation-driver}, testdata/derivation_vectors, testdata/zk_gas_vectors/{cases,meter-vectors.json,README.md,reference.json}"
+commit = "3602629758beb653423a23608fd1960810efcfac" # main, 2026-11-20; workspace version 2.3.0
+license = "MIT"
+changes = [
+  "packages renamed taiko-client-{bindings,protocol,rpc,driver,whitelist-preconfirmation-driver} (library names unchanged); alethia-reth from vendor/alethia-reth; alloy 1.8.3 (and the alloy-rpc-types-engine 2.0.4 alias) unified on alloy 2.5.0; libp2p 0.56 to 0.57.1, discv5 0.10 to 0.12, axum 0.7 to 0.8 (one Message::Text conversion), jsonwebtoken 11 to 10.4, tokio-retry RetryIf::spawn renamed start (0.3.2), as the rest of the workspace uses",
+  "kept: the driver's library (beacon sync, event sync, Shasta derivation, preconfirmation ingress), the whitelist preconfirmation driver (network, importer, REST/WS API), protocol, rpc, bindings and the cross-client derivation vectors; dropped: bin/client, proposer, test-harness and the Docker-backed integration tests (tests/, crates/driver/tests)",
+  "rpc: ClientConfig takes the L2 providers ready-made instead of HTTP URLs and an engine JWT path (megarpc runs the driver in process over the node's own RPC modules); the hyper/JWT transport and read_jwt_secret removed",
+  "protocol: SubscriptionSource::Provider, an L1 provider supplied by the embedding process (megarpc: a co-deployed L1 node in process), followed by polling as HTTP is; url() returns Option",
+  "driver: beacon sync from peers (DriverConfig::beacon_sync_from_peers): without a checkpoint node, the engine's forkchoice is pointed at the L1 proof-finalized hash and it backfills from its devp2p peers; event sync then resumes from that head, as in checkpoint mode; one test added",
+  "whitelist-preconfirmation-driver: observe module (listen to the network without an engine and report the preconfirmations it accepts); a module-level allow for the unreachable call libp2p 0.57's NetworkBehaviour derive emits on Infallible events",
+  "flate2 with C zlib, as upstream (consensus decoding mirrors Go's reader); test vectors read from vendor/taiko-client-rs/testdata",
+  "tests: source_manifest_defaults_keep_source_tracing_context rebuilds tracing's callsite interest after creating its subscriber and tries up to five times with fresh subscribers (under `cargo test`'s in-process parallelism test-log's global subscribers can leave the span's cached interest stale for a run; upstream runs nextest)",
+  "lints and formatting: bindings' lib.rs allows warnings and skips rustfmt (upstream configures both outside the source); three item-level clippy allows for lints newer than upstream's toolchain; formatted by stable rustfmt with the stable subset of upstream's settings",
+]
+
+[event-scanner]
+upstream = "https://github.com/OpenZeppelin/Event-Scanner"
+path = "src"
+commit = "0ca2ebfcf80a1d64be3a48276ae6cc1430eb1273" # crates.io 1.1.2
+license = "MIT"
+changes = [
+  "alloy 1.x to 2.5.0 (no source changes); robust-provider from vendor/; the bench and example features dropped; tests run against a local anvil",
+]
+
+[robust-provider]
+upstream = "https://github.com/OpenZeppelin/Robust-Provider"
+path = "src"
+commit = "acb2c7387336b52afcf0fdd39be9067a5596bace" # crates.io 1.0.2
+license = "MIT"
+changes = [
+  "alloy 1.x to 2.5.0 (no source changes beyond an allow for an import used only in doc attributes)",
+]
+
+[optimism]
+upstream = "https://github.com/ethereum-optimism/optimism"
+path = "rust/{op-revm,alloy-op-evm,alloy-op-hardforks,op-alloy/crates/*,op-reth/crates/*,kona/crates/*,revm-ee-tests}, op-core/nuts/bundles"
+commit = "f3c48c1da1119dcacdd824798737b26e3998a1e2" # op-reth/v2.11.0 and kona-node/v1.13.0 (2026-11-26); first vendored at 72fcf94 (op-reth/v2.9.0, kona-node/v1.11.0)
+license = "MIT OR Apache-2.0 (kona: MIT)"
+changes = [
+  "a subset for an OP Stack follower: op-revm, alloy-op-evm, alloy-op-hardforks, op-alloy (consensus, network, provider, rpc-jsonrpsee, rpc-types, rpc-types-engine, op-alloy), op-reth's chainspec, consensus, evm, flashblocks, hardforks, node, payload, primitives, rpc, storage and txpool crates, and kona's node (disc, engine, gossip, peers, rpc, safedb, service, sources), protocol (derive, genesis, hardforks, interop, protocol, registry), providers (alloy, local) and macros crates; revm-ee-tests for its op-revm vectors; op-core/nuts/bundles (kona-hardforks' build script reads the Karst and Lagoon upgrade bundles). op-reth's post-exec-replay crate. Not vendored: op-reth's proof-history trie, exex and cli, kona's fault-proof crates and binaries, sp1",
+  "manifests: package fields OP's workspace provided made explicit, publish = false, OP's workspace lint table copied into each manifest; the workspace dependencies they use added to megarpc's root at the versions reth v2.11.0 resolves (reth crates from paradigmxyz/reth v2.11.0, not OP's reth fork)",
+  "dev profile: overflow checks off for every OP crate, as OP's own dev profile has it (its tests rely on it; release has none either)",
+  "op-revm ported from revm 43 to evm2: an OpTxEnvelope (evm2's Ethereum transactions, deposits and post-exec transactions, with the signed transaction's encoding for the L1 fee) and an OpEvmTypes family; OP's handler steps as evm2 transaction handlers (evm2's Ethereum handlers with OpTxHandlerHooks for the L1 data fee, operator fee and fee vaults, and a deposit handler for mints, Bedrock gas rules and failed deposits); the per-fork precompile sets rebuilt on evm2's; L1BlockInfo reads storage through a small trait, its operator fee refund takes the gas limit and gas used; revm's api, evm and result modules dropped (OpTxResultExt::failed_deposit replaces OpHaltReason::FailedDeposit)",
+  "alloy-op-evm ported from alloy-evm 0.39 and revm to reth v2.11's evm2-based execution traits: OpBlockExecutor implements reth-evm's BlockExecutor over op-revm's OpEvm (the EIP-2935 and EIP-4788 system calls, Canyon's create2 deployer as committed pending state, Regolith's deposit gas exemption, Jovian's DA footprint limit and no-user-tx activation blocks, deposit receipts with the depositor nonce and Canyon receipt version, no post-block changes or requests), OpBlockExecutorFactory implements reth-evm's BlockExecutorFactory, OpEvmEnv is reth-evm-ethereum's EthEvmEnv over OpEvmTypes (synthetic blob base fee of 1 from Ecotone), OP transaction errors map to invalid transactions (map_op_transaction_error); op-revm gained a `reth` feature with reth-evm's FromRecoveredTx/FromTxWithEncoded for its envelope (orphan rules); Lagoon's post-exec (SDM) refunds: the post-exec state machine (Disabled, Produce, Verify, Invalid) as upstream's, a verified block's refunds lower each transaction's gas (total spent and floor) and its settlement moves the refunded fees back to the sender inside the transaction's detached state (an account the transaction created or destroyed, whose flags evm2 can't carry through a patch, is settled right after its commit), EIP-161 clears an account the settlement empties, the pre-refund gas bounds the block; a producing block refunds nothing, as under upstream's default NullRefundPolicy, the only policy ported (upstream's pluggable revm-inspector policies are not); the envelope's encoding is optional as upstream's enveloped_tx is (an RPC call carries an empty one), with the DA footprint over the encoded transaction when it has none; OpTxEnvelope gained reth-evm's TransactionEnvMut; upstream's executor tests ported to evm2's in-memory database (block/tests.rs: the DA footprint, activation-block, error-classification and SDM verifier tests, the refunding-producer ones rewritten for the verifier; the policy-only ones have nothing to port)",
+  "op-reth on reth v2.11: chainspec, hardforks, primitives and consensus (op-reth's chainspec build script reads vendor/superchain-registry); primitives' arbitrary impl calls secp256k1 0.33's context-free Keypair::new; consensus computes the Isthmus withdrawals root from reth v2.11's (evm2's) BundleState instead of revm's, hashing the slots itself, and drops its revm dependency; its Isthmus provider tests (on reth v2.11's `SortedTrieData`, formerly `ComputedTrieData`) run with op-reth's node as a dev-dependency",
+  "op-reth's evm crate on reth v2.11's ConfigureEvm and ConfigureEngineEvm: OpEvmConfig over the ported alloy-op-evm executor factory (the EVM factory fixed to op-revm on evm2), OpBlockAssembler on v2.11's assembler input, OpRethReceiptBuilder from evm2's results, ConfigurePostExecEvm on executors that take the database by value (a concrete BasicBlockBuilder: returning create_block_builder's opaque builder from another opaque type crashes rustc 1.100's code generation), OpTxEnvConverter wraps reth's request conversion with an empty encoding; upstream's SDM metrics kept; tests ported to evm2 (upstream's copies of reth's ExecutionOutcome tests and its inspector constructors are not: reth tests the former, reth v2.11 has no inspector constructors)",
+  "op-reth's txpool on reth v2.11 unchanged but for its test jsonrpsee features; payload builder on v2.11 (the database by value instead of revm's State, the block environment from evm2, the execution witness from reth-evm's witness record over an evm2 cache, the DA footprint scalar through the EVM's accepted state); its tests on reth-provider's mock provider in place of reth-revm's removed StateProviderTest; the refund-policy auto-disable (and its metric) has no trigger without a policy",
+  "op-reth's post-exec-replay on v2.11 executors; rpc without the proofs ExEx endpoints (debug, state, eth/proofs modules and their metrics dropped); OP RPC errors recovered from evm2's execution errors (OpTxError from the executor, op-revm's OpTransactionError inside a handler error from a single transaction; LackOfFundForMaxFee as reth's insufficient funds); OpEthApi over reth v2.11's RpcNodeCoreFor",
+  "op-reth's node on reth v2.11 without the proofs-history arguments and launch path, and without the hidden SDM fixed-refund test policy; its tests that need that policy (rpc_replay_settlement) or a custom revm EVM factory (builder's custom precompiles) are dropped; storage crate unchanged",
+  "op-revm tests: the unit tests that don't need revm kept (36), OP's 25 revm-ee-tests vectors rerun on the port by tests/ee_vectors.rs (outcome, gas, logs, output and every recorded account's state), and upstream's handler step tests rewritten as whole transactions in tests/handler.rs (15)",
+  "kona-hardforks: its deployment checks run on op-revm on evm2 (tests::test_utils); kona-disc: kona-cli's test tracing init replaced by tracing-subscriber, the two online bootstrap tests ignored (they reach OP's live bootnodes), four redundant clones removed (clippy 1.100); kona-gossip: sha2 for the message-id SHA-256 instead of openssl, an unreachable_code allow for libp2p's behaviour derive; kona-engine: its metrics test installs a thread-local recorder; kona-registry: a redundant clone removed in build.rs; kona-derive: no resolver key",
+  "kona-node-service: (at 72fcf94, RollupNodeBuilder::with_in_process_providers; since v1.13.0 the builder takes the providers itself, L1ConfigBuilder::provider and EngineConfig::provider) RollupNodeBuilder::with_initial_reset, the engine's reset at start for a validator run in process; its two log-capturing tests (sequencer build errors, RPC middleware) run one at a time with a second tracing dispatcher alive, so a parallel test can't cache their callsites as disabled (upstream runs tests one per process under nextest; under cargo test they failed about 1 run in 10)",
+  "updated 2026-11-30 from 72fcf94 to f3c48c1 (op-reth/v2.11.0, kona-node/v1.13.0): kona, op-alloy and alloy-op-hardforks three-way merged with megarpc's changes; op-revm and alloy-op-evm (the evm2 ports) kept, upstream's changes made again on them (the deposit mint as U256, saturating on a failed deposit; a deposit's DA footprint zero; FastLZ's pinned vectors, checked against LibZip on evm2; tests' schedules from a local helper now that alloy-op-hardforks has none); op-reth ported commit by commit onto megarpc's copy, keeping the type parameters upstream's a640ef1 dropped (Celo and Mantle run op-reth's node components over their own primitives): 6ed8267, f849888, 26a3318, c87dfb1, 438b86e, 416bb19, 89b4a22, 3eaed8d, 93ca89f, 7b7f439, 4b3dce7, 65e8033, e25ee48, e476b61, fd11cdf (tests on the dropped rpc_replay_settlement suite, so not applied) and f3c48c1, leaving out flashblocks' parts (25fee6a, c052011 and the flashblock arms of others) and the proofs-history ones (012e2bf, fd1d7ae, 082e041); the lagoon test helpers keep signed_transaction for the conditional transaction tests; kona-providers-alloy's account-proof check fills the workspace alloy-trie's account extension (Avalanche's, empty here); kona-disc's relocated online bootstrap tests stay ignored",
+  "flashblocks (2026-11-30, at f3c48c1): op-reth's flashblocks crate vendored and ported from OP's reth fork (op-v2.8.1, revm) to reth v2.11 and evm2. Its builds ran on revm's `State` with a bundle prestate (a speculative parent's cumulative bundle, or a cached prefix's); reth v2.11's executors take a database, so prestate.rs reads that bundle over the cached reads of the anchor's state, every build runs on the post-exec executor (resuming after a cached prefix or applying the pre-execution changes) and the block's own changes are appended to the prestate (evm2's BundleState::extend), keeping the bundle cumulative from the anchor; the block is assembled from it. CachedReads and BundleState come from reth-evm. Its tests pass unchanged (the online stream test stays ignored), plus prestate.rs's and a speculative build's (speculative_build_reads_its_pending_parent). The consensus client's default engine type is dropped (OpEngineTypes lives in the node crate here). rpc: upstream's flashblock arms restored (OpEthApi's listeners, pending flashblock, receipts stream, flashblock logs, the pending block and state from flashblocks, send_raw_transaction_sync, transaction_receipt and transaction_by_hash looking in the pending flashblock) and its vendored memory_overlay.rs (BundleState from reth-evm), with their tests; spawning the service needs OP's primitives, so it moved from OpEthApiBuilder (generic, which Mantle's types use) into OpFlashblocksEthApiBuilder, which wraps it (OpEthApiBuilder::build_with_flashblocks takes the listeners). node: RollupArgs' --flashblocks-url and --flashblock-consensus (and the subblocks aliases) with upstream's parse test, OpAddOnsBuilder's flashblocks settings and build_with_flashblocks; OpNode's add-ons build the flashblocks API",
+  "formatted by stable rustfmt with the stable subset of upstream's settings (vendor/optimism/rustfmt.toml); upstream formats with nightly",
+  "Taiko's preconfirmation network uses these kona crates (disc, gossip, peers) instead of its own kona-node/v1.2.9 copy: the gossip defaults are unchanged and Taiko keeps its topic-binding message id; its dial path calls the newer gate API (can_dial_peer, can_dial_addr with an empty gate Behaviour, dialing by peer id)",
+  "for Base: OpBlockExecutor::commit_irregular_state (a state change outside any transaction, for BaseTime's install); op-reth's OpLocalPayloadAttributesBuilder made public (for a node built from op-reth's components)",
+  "for Celo: op-revm's OpTx gained a Cip64 variant (celo-alloy-consensus's TxCip64, type 0x7b; OP's registry has no handler for it) with conversions from Celo's signed envelope; OpEvmExt gained an opaque chain-state slot (ChainState) and OpTxResultExt a CIP-64 base fee, which only Celo's handlers set",
+  "for Celo's derivation: kona-derive gained an alt-DA layer (sources/alt_da.rs: AltDaSource over a data source and an AltDaResolver deciding each batcher item: data, skip, retry the same item, or halt), providers-alloy's OnlinePipeline data source is that layer over EthereumDataSource (no resolver: unchanged), kona-node-service's RollupNodeBuilder::with_alt_da sets it; kona-protocol's span batches accept Celo's CIP-64 transactions (batch/tx_data/cip64.rs, ported from celo-org/optimism's op-node span_batch_tx.go, MIT: type 0x7b with an optional fee currency, rebuilt as op-geth's CeloDynamicFeeTxV2, on Celo's chain ids only; read_tx_data records it as a typed transaction); kona-protocol's lossy.rs gives the OP block of a block with transactions OP's types can't hold (its original header, those transactions left out) and a completeness check against the header's transactions root; kona-engine's insert task converts payloads that way and doesn't buffer a lossy block; providers-alloy's AlloyL2ChainProvider::block_by_number (span-batch overlap checks) fails closed on an incomplete block, its header and system-config reads don't; op-alloy-rpc-types-engine's OpExecutionPayloadEnvelope::try_into_block_raw made public",
+  "kona-derive's DeriveExtensions (attributes/upgrade.rs) carries a chain's additions to derivation (alt-DA resolver, batch authentication, L1-triggered upgrade group); providers-alloy's OnlinePipeline::new/new_polled and kona-node-service's RollupNodeBuilder::with_extensions take it",
+  "for Celo's Espresso: kona-derive's sources/batch_auth.rs ports celo-kona's batch_auth.rs (MIT); BlobSource drops blob batches from espresso_time and authorizes batches by BatchInfoAuthenticated events once enforced (EthereumDataSource::with_batch_auth); CalldataSource carries the field unset, as celo-kona authenticates on the blob path only",
+  "for Celo's CGTv2: kona-derive's attributes/upgrade.rs (TriggeredUpgrade, triggered_amount, append_group, recover_system_config) ports celo-kona's cgt_v2.rs (MIT); StatefulAttributesBuilder::with_upgrade appends the group after every other deposit; AttributesBuilder::triggered_upgrade (default none) lets AttributesQueue::load_batch drop a batch with transactions for the activation block with its channel (celo-kona's CgtV2BatchProvider); AlloyL2ChainProvider and BufferedL2Provider subtract the group's gas allowance when recovering an activation block's system config",
+  "for Mantle's derivation (from mantle-xyz/mantle-v2 rust/kona, MIT), on Mantle's chain ids only: kona-protocol's mantle.rs (Mantle's deposit encoding with BVM_ETH's amounts, version-1 deposit events, OP deposits re-encoded, Arsia's L1 info selector over Jovian's payload, Mantle's system config kinds as OP's: base fee updates dropped, 5–8 shifted to 4–7); decode_deposit's checks factored into deposit_parts for both versions; kona-derive's attributes builder decodes Mantle's deposits, encodes its L1 info deposit as Mantle's, runs none of OP's upgrade bundles but Arsia's (mantle.rs arsia_upgrade_txs, from mantle-v2's kona hardforks arsia.rs, its bytecode in protocol/src/mantle_bytecode), and its traversal and builder apply the system config kinds as OP's; the lossy block conversion reads Mantle deposits as OP's",
+  "for Mantle's Skadi activation (mantle-v2 v1.6.5 op-node skadi_upgrade_transactions.go, MIT): kona-protocol's mantle.rs skadi_upgrade_txs, appended by the attributes builder at Skadi's activation; for Elysium (op-node l1_block_info.go): mantle.rs elysium_time (unscheduled) and l1_info_chain_config, which pins Ethereum mainnet's blob schedule to Prague's from Arsia until Elysium (moved here from chain-mantle's L1 config)",
+  "for Mantle's derivation before Arsia (from mantle-xyz/mantle-v2 v1.6.5's op-node, MIT, and mantle-xyz/op-geth v1.6.4 params/mantle.go, LGPL, for Everest's and Skadi's times): kona-protocol's mantle.rs gains everest_time, skadi_time/is_skadi_active and mantle_blob_frames; op-node's Skadi exceptions to OP's forks (all at Arsia on Mantle): the attributes builder's withdrawals and parent beacon root, single and span batches' 7702 rule, kona-engine's consolidation withdrawals checks; kona-derive's BlobSource reads Mantle's blob format (MantleBlobs: each transaction's blobs joined as an RLP list of items, else blob by blob, which switches later blocks to the standard source from Ecotone) and EthereumDataSource chooses calldata, Mantle's format or standard blobs as op-node's OpenData does; DataAvailabilityProvider::reset (default none) clears the switch on a pipeline reset only (L1Retrieval::reset, AltDaSource forwards it); the attributes builder refuses a Mantle BaseFee update before Arsia (has_base_fee_update)",
+  "found by live derivation (2026-11-30): L1BlockInfoTx::decode_calldata reads Mantle's Arsia L1 info selector as Jovian's (L2BlockInfo and system configs of post-Arsia blocks); providers-alloy's AlloyL2ChainProvider reads a Mantle block from its RPC JSON (mantle_block: the transactions root checked with the deposits in Mantle's encoding with ethValue/ethTxValue, the deposits handed on as OP's), so span-batch checks against Mantle blocks aren't refused as incomplete",
+  "found by the first live native run (2026-11-30): kona-node-service's RollupNode keeps the L1 watcher's query sender for its life (without an RPC server, as megarpc runs kona in process, build_rpc_actor dropped it, the watcher detached the chain as consumer-less and kona restarted forever); in process a validator's engine actor starts with a reset (EngineActor::with_initial_reset: heads from the execution layer, derivation from its safe head, op-node's consensus-layer sync), since without gossip (Mantle has none) nothing else ends kona's wait for execution-layer sync; kona-engine's consolidation matches a Mantle deposit by the hash the engine reports (keccak of the attributes' Mantle encoding), which OP's re-encoding of the RPC block can't reproduce",
+  "Mantle's version-1 deposits read the mint as the whole uint256 word (as kona's OP decoding and op-node's Go do since the mint became a U256)",
+  "for Mantle's batches before its blob era (mantle-v2 v1.1.1's op-node, MIT): kona-protocol's mantle_da.rs (the eras' L1 boundaries found on chain, ConfirmDataStore parsing, the CalldataFrame protobuf, EigenDA V1 payload unpadding); kona-derive's sources/mantle_da.rs (MantleDaRetriever, MantleDaSource for the Mantle DA era, EigenDA calldata batches resolved in the calldata and blob sources), EthereumDataSource::with_mantle_da and DeriveExtensions.mantle_da",
+]
+[nethermind-chainspecs]
+upstream = "https://github.com/NethermindEth/nethermind"
+path = "src/Nethermind/Chains/{gnosis,chiado}.json"
+commit = "c1cf3ee81f63e441eb7745fffa2dbea3e134cb51"
+license = "LGPL-3.0-only"
+changes = []
+
+[superchain-registry]
+upstream = "https://github.com/ethereum-optimism/superchain-registry"
+path = "superchain/{configs,extra/genesis,extra/dictionary}"
+commit = "bfeb4b01674d38a4fb2e0347c1a3fee3560088dd" # the submodule OP's monorepo pins at op-reth/v2.11.0 (f3c48c1)
+license = "MIT"
+changes = [
+  "only what op-reth's chainspec build script reads to build res/superchain-configs.tar (the chain configs, the compressed genesis files and their dictionary); the build checks the tar against op-reth's committed sha256",
+]
+
+
+[rusty-kaspa]
+upstream = "https://github.com/kaspanet/rusty-kaspa"
+path = "{consensus,consensus/{client,core,notify,pow,seq-commit,smt-store},core,database,math,mining,mining/errors,notify,utils,utils/tower,wasm/core,components/{addressmanager,connectionmanager,consensusmanager},crypto/{addresses,hashes,merkle,muhash,smt,txscript,txscript/errors},protocol/{flows,mining,p2p}}"
+commit = "01b532e8b553523216471682649693af92f0fd16" # v2.1.0
+license = "ISC"
+changes = [
+  "the 29 crates a node needs (consensus, its p2p flows, the address and connection managers, the mempool), each without the crates nested in its directory; not vendored: kaspad (its library sets kaspa-alloc's mimalloc as the process's global allocator), the RPC servers and clients, the UTXO index, the wallet, wasm and CLI crates; megarpc assembles the node itself (crates/chain-kaspa/src/node.rs, after kaspad's create_core_with_runtime)",
+  "manifests: package fields kaspa's workspace provided made explicit, publish = false, each dependency kaspa's workspace provided inlined at its spec (kaspa crates as relative paths), kaspa's workspace lint table copied into each, and four clippy 1.100 lints newer than upstream's toolchain allowed (chunks_exact_to_as_chunks, needless_return_with_question_mark, unused_format_specs, useless_borrows_in_formatting); kaspa's clippy.toml and rustfmt.toml at the vendor root",
+  "the exact pins of wasm-bindgen, wasm-bindgen-futures, js-sys and web-sys relaxed to caret requirements (megarpc resolves 0.2.108, which libp2p-swarm 0.48 pins; workflow-rs stays at 0.18 for the same reason)",
+  "upstream #1176 (after v2.1.0) applied to kaspa-txscript: the yanked RISC Zero 4.0.4 recursion circuit (GHSA-g6qg-9j8p-7j87) replaced by kaspa-r0-recursion-legacy 0.1.0, its verifier-only port that keeps the native STARK consensus rules, with risc0-binfmt 3.0.6, risc0-core 3.0.2, risc0-zkp 3.0.6 and risc0-zkvm-platform 2.2.3; the vulnerable succinct APIs marked deprecated as upstream",
+  "faster-hex 0.9.0 to 0.10.1 in kaspa's own crates (RUSTSEC-2026-0306, an AVX2 read past the input in hex_decode_unchecked; workflow-core 0.18 keeps 0.9 but only calls the checked hex_decode, which can't reach it)",
+  "kaspa-core's non-wasm log macros lose their trailing semicolon (rustc 1.100 rejects it in expression position); three calls deprecated since upstream's toolchain fixed or allowed in place (GenericArray::as_slice to indexing in kaspa-hashes and kaspa-txscript; AtomicUsize::fetch_update, renamed try_update in 1.95 above the crate's MSRV, allowed); kaspa-notify's memory-measuring tests (all ignored, and needing kaspa-alloc and workflow-perf-monitor) and its benchmarks dropped",
+  "formatted by stable rustfmt 1.100 with upstream's settings (a few constructs lay out differently than upstream's toolchain formats them)",
+]
+
+[kasplex-krc20d]
+upstream = "https://github.com/kasplex/go-krc20d"
+path = "operation/contract"
+commit = "6d21c8668bd77db6d89f28560cc37aaa205f8517" # 2026-10-29
+license = "MIT"
+changes = [
+  "vendor/kasplex/go-krc20d/contract: Kasplex's KRC-20 genesis contracts (KRC-20/*.lua) and its builtin helpers (krc20.lua), unchanged; megarpc runs them on LuaJIT as Kasplex's node does, so state contracts aren't loaded (Kasplex's node loads none either: no operation writes one yet)",
+  "the node itself isn't vendored; crates/chain-kaspa/src/krc20 ports to Rust what megarpc runs of it, under the rules in force since DAA score 408,300,500 (all the snapshot's successors): operation parsing (explorer/script.go), state rows and their JSON (storage/convert.go, storage/type.go), execution with the state commitment and checkpoint chain (operation/init.go's ExecuteBatch), and the Initial State Download client (explorer/isd.go). Not ported: the pre-fork parsers and checkpoint, the statistics rows (excluded from the commitment and read by no contract), the op index and its API",
+]
+
+[kasplex-lyncs]
+upstream = "https://github.com/kasplex/go-lyncs"
+path = "sandbox.lua"
+commit = "4950a12b4bad0a3cf2ab05d5ca93d28eda643cb7" # 2026-03-02
+license = "MIT"
+changes = [
+  "vendor/kasplex/go-lyncs/sandbox.lua, unchanged; go-lyncs's host (the state it builds, sessions in, results out, the call scheduling's sequential semantics) is ported in crates/chain-kaspa/src/krc20/lua and exec.rs",
+  "LuaJIT is upstream's (mlua's vendored luajit-src), not Kasplex's fork of OpenResty's (github.com/kasplex/luajit2, branch v2.1-lyncs, cd9cf75): the fork's additions the contracts use, its GMP binding (mpz) and its crypt library, are reimplemented in Rust from the fork's lib_gmp.c and lib_crypt.c (MIT), comparisons returning signs only (the contracts test nothing else)",
+]
+
+[rust-bitcoinkernel]
+upstream = "https://github.com/sedited/rust-bitcoinkernel"
+tag = "v0.3.2"
+commit = "f27eff2051e4e4d153b65fc7273c9a05dcd673fe" # 2026-10-06
+license = "MIT"
+changes = [
+  "bitcoinkernel 0.3.2 and libbitcoinkernel-sys 0.4.1, without the repository's examples, fuzz targets, lockfiles, Nix files and CI; the crate's [workspace] table is dropped (it is a member of megarpc's), and its rust-version (1.71) is megarpc's toolchain's, so Cargo's MSRV-aware resolver doesn't hold the workspace's dependencies back to 1.71",
+  "libbitcoinkernel-sys/bitcoin is Bitcoin Core v32.1 (below), not the subtree of Core's master the release carries: v32.1's C API is a superset of the subtree's (it adds btck_chainstate_manager_options_set_database_cache_bytes and btck_set_mock_time)",
+  "bindings for btck_chainstate_manager_options_set_database_cache_bytes (ChainstateManagerBuilder::database_cache_bytes) and for the megarpc patch below (ChainstateManagerBuilder::prune_target, ChainstateManager::set_prune_lock, ChainstateManager::block_request_allowed)",
+  "the C API patch adds btck_chainstate_manager_block_request_allowed (2026-11-30): Core's own PeerManagerImpl::BlockRequestAllowed from net_processing.cpp (the active chain's blocks, and fully validated blocks off it less than STALE_RELAY_AGE_LIMIT older than the best header, in time and in proof of work), under cs_main, for serving peers stale blocks as Core does",
+  "vendor/rust-bitcoinkernel/megarpc.patch is every change to upstream's code (the C API patch below and these bindings), to apply again on an upgrade; clippy allows for lints newer than upstream's toolchain and a rustfmt.toml of rustfmt's defaults (upstream's style) are in its manifests and directory",
+]
+
+[bitcoin-core]
+upstream = "https://github.com/bitcoin/bitcoin"
+path = "vendor/rust-bitcoinkernel/libbitcoinkernel-sys/bitcoin"
+tag = "v32.1"
+commit = "f0de87f040621468b956f01f526a43a010310501" # 2026-10-26
+license = "MIT"
+changes = [
+  "trimmed as libbitcoinkernel-sys's crates.io package trims it (CI, depends, Qt, wallet, ZMQ, benchmarks, fuzzing, functional tests, most docs and contrib); everything the kernel library's CMake build reads is kept, including the bundled libsecp256k1, LevelDB, crc32c, minisketch and univalue",
+  "megarpc patch to the kernel's C API (src/kernel/bitcoinkernel.{h,cpp}), exposing what Core's node already does: btck_chainstate_manager_options_set_prune_target (BlockManager::Options::prune_target and ChainstateLoadOptions::prune, as Core's -prune sets them; without the second a pruned datadir won't load again) and btck_chainstate_manager_set_prune_lock (BlockManager::UpdatePruneLock/DeletePruneLock, as Core's indexes hold blocks they haven't read); and btck_chainstate_manager_block_request_allowed (2026-11-30: net_processing.cpp's BlockRequestAllowed, the rule Core serves peers blocks by, stale ones included)",
+]
+
+[brc20-prog]
+upstream = "https://github.com/bestinslot-xyz/brc20-programmable-module"
+path = "vendor/brc20-prog"
+tag = "v0.17.2" # the crates.io release OPI v4.2.0 requires (~0.17.0)
+commit = "d3066e97fae81b8902c58865d0d900126bb1ccfe"
+license = "Apache-2.0"
+changes = [
+  "the crates.io package's sources (src, docs, LICENSE, NOTICE, README, CHANGELOG, env.sample); not its binary (src/bin), integration tests, benches or examples, whose tests need upstream's unpublished test_utils crate. Upstream's manifest is kept as Cargo.toml.upstream",
+  "rocksdb 0.24 (the workspace's: reth links librocksdb-sys 0.17, and two -sys versions can't link together) in place of 0.25; brc20-prog uses only DB::open, reads, writes, iterators and write batches, which 0.24 has as 0.25 does. dotenvy and tracing-subscriber dropped with the binary, their only user",
+  "no source change: megarpc embeds it (Brc20Prog::open_with_bitcoin_rpc, its own Bitcoin source) as OPI's indexer does. Formatted by stable rustfmt with the stable subset of upstream's settings (upstream formats with nightly); clippy allowed for the crate (upstream doesn't lint with it, and its execution is consensus)",
+]
+
+[opi]
+upstream = "https://github.com/bestinslot-xyz/OPI"
+path = "crates/opi-brc20, crates/opi-core/src/brc20.rs, crates/opi-source/src/journal/{finalize,order}.rs"
+tag = "v4.2.0"
+commit = "6f3679d9426840a23c22b501aaf36494cac6ec43"
+license = "Apache-2.0"
+changes = [
+  "not vendored: crates/chain-bitcoin/src/brc20 ports to Rust what megarpc runs of OPI's BRC-20 module (event hash version 3): the per-block operation loop and its event generator and processor (indexer/brc20_indexer.rs, event_generator.rs, event_processor.rs), the swap module refund (brc20_swap_refund.rs), amounts (indexer/utils.rs), the events and their hash lines (types/events), the block and cumulative hashes (database/brc20_database.rs set_block_hashes), BRC2.0's engine setup (config/config.rs), BRC2.0's token balances from the engine's logs (database/prog_balances.rs's rules, served as holdings), and from opi-core and opi-source which inscriptions BRC-20 reads and in which order (brc20.rs, journal/finalize.rs's movements and journal/order.rs)",
+  "OPI's journal tracks every text inscription's first transfer, which only changes record numbers (never hashed); megarpc keeps only the inscriptions whose inscribe event awaits that transfer. Postgres tables, the light client, the reporter, the API's extra tables and the Bitcoin RPC result cache are not ported; BRC2.0's Bitcoin lookups are answered from megarpc's own transaction index (crates/chain-bitcoin/src/txindex.rs)",
+  "two inputs OPI's indexer stops on for good (a withdraw transferred without its inscribe event; a withdraw sent as a fee that BRC2.0 accepts) are skipped and burned respectively, and logged",
+]
+
+[subtensor]
+upstream = "https://github.com/opentensor/subtensor"
+path = "{runtime,pallets,primitives,common,precompiles,chain-extensions,support,vendor/{frontier,w3f-bls,evm-gasometer,fips204,sc-informant,hickory-dns},chainspecs/raw_spec_{finney,testfinney}.json}"
+tag = "v496"
+commit = "a8db66106167f12de261dbad7efccd4556c097e1"
+license = "Apache-2.0 (subtensor); Frontier: Apache-2.0 (frame, primitives, precompiles), GPL-3.0-or-later WITH Classpath-exception-2.0 (client)"
+changes = [
+  "what megarpc builds against: the runtime and every crate it needs, Frontier (vendored by subtensor at RaoFoundation/frontier) and subtensor's other vendored crates, and the finney and testnet raw chain specs; not vendored: the node (megarpc assembles one: crates/chain-bittensor/src/node, after node/src/service.rs), the SDK, the TypeScript and eco tests, the plain and devnet specs, Frontier's node template, docs, scripts and precompile test vectors",
+  "kept as nested workspaces of their own (megarpc's root excludes vendor/subtensor): the crates inherit from vendor/subtensor/Cargo.toml and vendor/subtensor/vendor/frontier/Cargo.toml as upstream's; subtensor's root made a virtual workspace (its linting package, node and SDK members, [patch] and profiles left out) and Frontier's without its template members; subtensor's [patch] redirects (RaoFoundation/polkadot-sdk for sc-informant, the opentensor/polkadot-sdk remote Frontier pins redirected to RaoFoundation's at the same revision, w3f-bls, evm-gasometer, and its hickory-proto 0.24.4 and 0.25.2 backports of the RUSTSEC-2026-0491 allocation fix) are in megarpc's root, which alone applies patches; its zstd-sys and zstd-safe forks are not (they replace zstd-safe 7, which megarpc's other crates use as published)",
+  "polkadot-sdk isn't vendored: RaoFoundation/polkadot-sdk at the revision subtensor pins (cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a), as a git dependency like reth's",
+  "license = \"Apache-2.0\" added to the manifests of 24 crates without one (subtensor's repository is Apache-2.0; Frontier's precompile crates carry Apache-2.0 SPDX headers)",
+  "the runtime's wasm build is skipped (SKIP_WASM_BUILD in .cargo/config.toml): the node runs the runtime the chain stores",
+  "core2 0.4.0, which sc-network needs through cid 0.9 and whose every 0.4 release is yanked, is held in Cargo.lock as subtensor's lockfile holds it",
+  "Frontier's client/cli and client/mapping-sync lose their dev-dependency on the node template (not vendored), so the nested workspace loads (cargo fmt --all reads it)",
+  "subtensor's .rustfmt.toml at the vendor root; formatted by stable rustfmt 1.100 with upstream's settings (eight spots in Frontier's RPC and ethereum mock lay out differently than upstream's toolchain formats them)",
+  "pallet-subtensor-swap's unused alloy-primitives 0.8 dependency dropped (megarpc builds one alloy-primitives, 1.x)",
+  "three rustc 1.100 warnings allowed in place (megarpc builds with -D warnings, which path dependencies don't escape): pallet-shield's alloc::vec import (unused in the std build) and its GenericArray::from_slice, pallet-drand's GenericArray::as_slice (generic-array 0.14's deprecations)",
+  "hickory-proto 0.24.4 (subtensor's backport): unused_parens allowed for udp_stream.rs's parenthesized dyn bounds, which rustc now flags",
+  "publish = false on the 22 Frontier crates megarpc builds and on sc-informant, so cargo-deny's allow-wildcard-paths covers their version-less path dependencies",
+]
+
+[polkadot-sdk-executor]
+upstream = "https://github.com/RaoFoundation/polkadot-sdk"
+path = "substrate/client/executor/wasmtime, substrate/primitives/wasm-interface, substrate/client/mixnet"
+commit = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a" # the revision subtensor v496 pins
+license = "GPL-3.0-or-later WITH Classpath-exception-2.0 (sc-executor-wasmtime, sc-mixnet); Apache-2.0 (sp-wasm-interface)"
+changes = [
+  "vendored at vendor/polkadot-sdk and patched over the fork's crates (both the RaoFoundation and the redirected opentensor sources) so the executor runs wasmtime 36.0.23, the LTS line upstream polkadot-sdk runs (its sc-executor-wasmtime 0.45 is on 36.0.7), not the fork's 8.0.1 and its 26 RustSec advisories, among them Cranelift miscompilations on aarch64",
+  "sc-executor-wasmtime's runtime.rs takes upstream's wasmtime 35 port as upstream made it (published 0.39.0 to 0.41.0, the only source change between them besides tests): wasmtime's Cache and CacheConfig in place of a written cache config file, the pooling allocator's renamed limits, cranelift_use_egraphs no longer set (wasmtime removed it), relaxed SIMD following SIMD, tail calls and extended-const off; wasmtime's features are upstream 0.45's",
+  "sp-wasm-interface: HostFunctionRegistry::State gets the 'static bound upstream's 24.0.0 added (wasmtime 35's IntoFunc needs it)",
+  "sc-mixnet: upstream's 0.23 fix in request.rs ([&[SUBMIT_EXTRINSIC][..], extrinsic.0.as_slice()]); winnow, in with wasmtime 36's cache, adds AsRef impls for [u8] that made the old as_ref() ambiguous",
+  "sc-executor-wasmtime's tests (src/tests.rs) and dev-dependencies dropped: they need the SDK's wasm test runtime; the executor is checked instead by importing finney blocks, each import checking the state root",
+  "manifests written out without workspace inheritance, with publish = false; a workspace of its own (megarpc's root excludes vendor/polkadot-sdk), with the SDK's .rustfmt.toml and license files",
+]
+
+[kcc20-reference]
+upstream = "https://github.com/argent-lang/kcc20-reference"
+path = "fixtures/public-mint/artifact.json"
+commit = "27f8403fee55863125b044c73b2c9449d997a6ca"
+license = "ISC (its Cargo.toml)"
+changes = [
+  "only the KCC20 actor's compiled program is taken (contracts KCC20 compiled.bytecode, argentc 0.1.0, with its state zeroed), as crates/chain-kaspa/src/kcc20/kcc20-reference.bin; megarpc cuts it at its canonical state (bytes 1..146) and recomputes its template hash (9703112e…, as the artifact and mainnet deployments state it)",
+  "no code is taken: megarpc's KCC-1 and KCC-20 decoding is written from the specifications (kaspanet/kccs, CC0)",
+]
+
+[agave]
+upstream = "https://github.com/anza-xyz/agave"
+path = "{geyser-plugin-manager,validator}"
+tag = "v4.4.1"
+commit = "5bb30402"
+license = "Apache-2.0"
+changes = [
+  "solana-geyser-plugin-manager, patched over the git dependency's: in-process plugins (register_in_process_plugin), taken by the next GeyserPluginService created and loaded before any from config files, each with a handle to the process's own image standing in for its library (libloading's Library::this)",
+  "agave-validator, patched over the git dependency's, as a library only (its binaries, and their jemalloc allocator, left out): commands/run/execute.rs gets start_embedded, the run command for a validator inside another program (no logger set up, no panic hook, no RUST_BACKTRACE, no wait for signals; it returns the Validator, and the ledger lock is kept for the process); execute is unchanged",
+  "the manifests written out without Agave's workspace inheritance (versions and features from Agave's workspace at v4.4.1, its own crates as git dependencies at the tag), dev-dependencies dropped; a workspace of its own (megarpc's root excludes vendor/agave)",
+]
+
+
+[alloy-trie]
+upstream = "https://github.com/alloy-rs/trie"
+path = "."
+commit = "crates.io alloy-trie 0.9.9"
+license = "MIT OR Apache-2.0"
+changes = [
+  "src/account.rs: `set_always_extended`/`always_extended`, a process-wide switch (behind `account-ext`) under which every TrieAccount leaf carries the extension field, an empty one as an empty RLP string, and decoding accepts one; off by default, so leaves are unchanged",
+  "src/lib.rs: re-exports the switch",
+]
+
+[reth-engine-tree]
+upstream = "https://github.com/paradigmxyz/reth"
+path = "crates/engine/tree"
+commit = "b9abbcc" # v2.11.0
+license = "MIT OR Apache-2.0"
+changes = [
+  "Cargo.toml rewritten without workspace inheritance: reth crates from the v2.11.0 tag, others at reth's workspace versions; dev-dependencies, tests and benches dropped",
+  "src/tree/state_root_strategy/mod.rs: `PreparedStateRootJob::map_job`, which replaces a prepared job with one wrapping it (the C-Chain's state-root strategy checks settled roots around reth's own jobs)",
+]
+
+[evm2]
+upstream = "https://github.com/DaniPopes/evm2"
+path = "crates/{evm2,macros,inspectors}, Cargo.toml, README.md, LICENSE-APACHE, LICENSE-MIT"
+commit = "66687c18b34d3bdbb899f5eb7605070615c03475"
+license = "MIT OR Apache-2.0"
+changes = [
+  "vendored as its own workspace (excluded from megarpc's): members trimmed to the three crates, the jit workspace dependencies and the root's profiles and patches dropped; the patch for alloy-rs/evm2 points here instead of the git repository",
+  "Monad's MIP-3 (from NINE): `GasId::MemoryHalfWordPricing`, which prices memory at half a gas a word, linearly, when non-zero (`GasParams::memory_cost`); `Version::memory_stack_limit`, the most memory a call stack's frames hold together (`u64::MAX`, none, by default); the host tracks the memory of the frames below the running one (`Host::ancestors_memory`, defaulting to 0; set around CALL's and CREATE's child execution in `instructions/system.rs`), and `Interpreter::prepare_run` limits a frame to what the stack's limit leaves it",
+  "Arbitrum's Stylus: `Evm::frame_stack`, the running interpreter frames' acting addresses and kinds, pushed and popped around each frame in `run_interpreter` (for the reentrancy flag Stylus programs read)",
+  "Arbitrum's Stylus: `Version::eip3541_exempt_prefixes`, code prefixes that EIP-3541's 0xEF rejection lets through (deployed code that starts with one and is longer than it; empty by default), checked in `validate_create_output`",
+  "Arbitrum's ArbOS 50: `Version::eip7702_empty_precompile_delegation` (off by default) and `interpreter::Host::is_precompile` (default false; `Evm` answers from its precompile table): an EIP-7702 delegation to a precompile-table address runs empty code instead of the code stored there, in the CALL family's code resolution and the transaction's first frame",
+  "Arbitrum's per-resource gas: `State::is_account_warm` and `State::is_storage_warm`, read-only EIP-2929 warmth checks (runtime warmth or the pre-warmed set) that neither load nor warm",
+  "Celo's fee-currency calls: `State::clear_transient_storage`, dropping every transient slot as a transaction's end does",
+  "Mantle before Skadi: `EvmFeatures::EIP3860_TX` (on from Shanghai with EIP3860), EIP-3860's transaction rules (a create transaction's initcode size limit and intrinsic word gas) apart from `CREATE`'s, which stay EIP3860's: `validate_create_initcode` and the intrinsic gas need both",
+]
+
+[monad-bft]
+upstream = "https://github.com/category-labs/monad-bft"
+path = "monad-{blocksync,blocktree,bls,chain-config,compress,consensus,consensus-types,crypto,dataplane,eth-types,execution-state-read,executor,executor-glue,leanudp,merkle,node-config,peer-discovery,peer-score,raptor,raptorcast,secp,tfm,types,validator,wal,wal-derive,wireauth}, LICENSE, README.md; monad-statesync-version from https://github.com/category-labs/monad (rust/crates/monad-statesync-version, commit 2690448babbf78f664611aa7c4382446ad1a174e, same tag)"
+commit = "670b8ce510a80e93733763c4b15186b701a9989b" # v0.16.7
+license = "GPL-3.0-or-later"
+changes = [
+  "vendored as its own workspace (excluded from megarpc's), members the 28 crates RaptorCast's closure needs; the workspace dependency table is upstream's minus crates not vendored and the manytrace git sources, with monoio from vendor/monoio; the root's profiles dropped",
+  "each crate's manifest gains `license = \"GPL-3.0-or-later\"` (the source headers' terms) and `publish = false`; dev-dependencies on crates not vendored (monad-testutil, monad-multi-sig, monad-keystore, monad-version) are dropped",
+  "monad-statesync-version: the five version constants written out from category/statesync/statesync_version.h instead of generated by bindgen (no build script or C++ sources)",
+  "monad-wal: the build script sets MONAD_CLI_VERSION to the vendored tag instead of running monad-version (git)",
+  "monad-dataplane builds off Linux: monoio's poll-based driver instead of io_uring, the single-shot UDP receiver instead of the io_uring multishot one, IP_MTU_DISCOVER skipped, TCP_NOPUSH for TCP_CORK, SO_NWRITE for TIOCOUTQ, and a warning instead of a panic when the kernel caps UDP buffers; Linux builds are unchanged",
+]
+
+[monoio]
+upstream = "https://github.com/category-labs/monoio"
+path = "monoio, monoio-macros, LICENSE-APACHE, LICENSE-MIT, LICENSE-THIRD-PARTY, README.md"
+commit = "de97820bff58120407ced67b3b11e00550cd1598" # tag 0.2.4-category
+license = "MIT OR Apache-2.0"
+changes = [
+  "vendored as its own workspace (excluded from megarpc's) for vendor/monad-bft's dataplane, so no git source is needed; members trimmed to monoio and monoio-macros",
+]
+
+[brotli]
+upstream = "https://github.com/dropbox/rust-brotli"
+path = "the crates.io package brotli 9.0.0, minus .cargo-ok, .cargo_vcs_info.json and Cargo.lock"
+commit = "a51b65e75f68e3485be12bc816118e523e95647d" # brotli 9.0.0, per the package's .cargo_vcs_info.json
+license = "BSD-3-Clause AND MIT"
+changes = [
+  "src/enc/compress_fragment_two_pass.rs: the two-pass (quality 1) compressor uses a minimum match length of 4 for hash tables of up to 2^15 entries, as C brotli does (`(B <= 15) ? 4 : 6` in c/enc/compress_fragment_two_pass.c, the same in 1.0.10, 1.1.1 and 1.2.1); the crate had `table_bits < 15`, so inputs of 16,385 to 32,768 bytes compressed differently from C at quality 1 (upstream master unchanged as of 2026-11-29)",
+  "excluded from megarpc's workspace; the crates.io patch points here",
+]
+
+[base]
+upstream = "https://github.com/base/base"
+path = "crates/common/{chains,consensus,eip8130,genesis,flz,l1-fees,network,rpc-types,rpc-types-engine,precompile-macros,precompile-storage,precompiles}, crates/consensus/{derive,disc,engine,gossip,service,peers,providers,rpc,safedb,sources,upgrades,protocol}, crates/utilities/{health,metrics,retry,upgrade-signal}"
+commit = "see vendor/base/UPSTREAM-COMMIT" # v1.5.6
+license = "MIT"
+changes = [
+  "op-alloy's deposit mint became a U256 (OP's f3c48c1, 2026-11-30): the upgrade test utilities widen Base's own deposit's u128 mint",
+  "manifests: package fields made explicit (version 1.5.6, MIT, publish = false), Base's workspace lints dropped, workspace dependencies added to megarpc's root; dev-dependencies the workspace lacks (criterion, iai-callgrind, base-cli-utils, base-node-runner, ordered-float) and their benches dropped",
+  "revm and alloy-evm removed: base-common-chains maps upgrades onto evm2's SpecId; base-common-consensus's and base-common-rpc-types' revm features (EIP-8130 conversions) aren't ported and their cfgs are declared off",
+  "base-precompile-storage on evm2: an `engine` module (a Journal trait implemented for evm2::Evm, alloy-evm's PrecompileInput, EvmInternals, DynPrecompile, PrecompileLookup and PrecompilesMap) and a `gas` module (revm 42's Osaka GasParams formulas over evm2's table, revm's Gas tracker, JournalCheckpoint, SStoreResult); the EVM and journal providers rewritten over them with upstream's logic; its tests on an evm2 EVM; neutral results convert to evm2's (into_evm2: revm-handler 42's precompile gas rules); evm2 re-exported for #[contract]'s expansion",
+  "base-common-precompiles: its install functions and macro on the engine module; provider.rs keeps only the natives (the static tables come from megarpc's op-revm port), bn254 and BLS12-381 wrappers dropped; alloy-primitives' k256 enabled for permit recovery",
+  "alloy-sol-types: Base's crates take base/base's lockfile's 1.6.1 from vendor/alloy-sol-1.6.1 (the workspace runs 1.7.x, whose decoder changed)",
+  "consensus crates: discv5 0.12 and libp2p 0.57 (enr, libp2p-identity and multiaddr imported from their crates; Discv5::metrics is global; NodeContact at the root); backon's and tower-http's features as base/base enables them; base-consensus-upgrades' deployment checks run on op-revm on evm2; tests needing base-cli-utils or base-node-runner (a sequencer harness) left out; one integration test converts its discovery key to enr's k256",
+  "base-consensus-node: RollupNodeBuilder::with_in_process_providers (InProcessProviders: the L1 and L2 engine providers in place of the URLs) and BaseEngineClient::new, so megarpc runs it over in-process JSON-RPC, as kona",
+]
+
+[alloy-sol-1-6-1]
+upstream = "https://crates.io/crates/alloy-sol-types (alloy-rs/core)"
+path = "alloy-sol-types, alloy-sol-macro, alloy-sol-macro-expander, alloy-sol-macro-input, syn-solidity at 1.6.1"
+commit = "crates.io 1.6.1"
+license = "MIT OR Apache-2.0"
+changes = [
+  "packages renamed with a -161 suffix (lib names kept) and linked to each other by path, so they live beside the workspace's 1.7.x; dev targets dropped",
+]
+
+[celo-kona]
+upstream = "https://github.com/celo-org/celo-kona"
+path = "crates/celo-alloy/{consensus,network,rpc-types,rpc-types-engine}"
+commit = "601c14db31c08850b00674f525e0181b77507e38" # main, 2026-11-25
+license = "MIT (the workspace's license field; the repository ships no license file: vendor/celo-kona/LICENSE reproduces MIT for it)"
+changes = [
+  "op-alloy's deposit mint became a U256 (OP's f3c48c1, 2026-11-30): the CGTv2 group's funding deposit mints the reserve as is, and the tests' deposits give U256 mints",
+  "manifests: package fields made explicit, publish = false, workspace lints dropped; celo-alloy-rpc-types' dev-dependency on celo-alloy-consensus gains the arbitrary feature its test derive needs (upstream gets it from feature unification)",
+  "celo-revm and alloy-celo-evm are not vendored: crates/chain-celo ports their rules to evm2 on megarpc's op-revm",
+  "from celo-reth (not vendored as a crate): crates/chain-celo/src/node/receipt.rs is its receipt.rs (alloc paths made std's), crates/chain-celo/res/genesis/ its res/genesis/ (the embedded genesis, dictionary and TOML), and src/node/cel2.rs ports scripts/append_l2_allocs.py, src/node/cgt_v2.rs is its cgt_v2.rs (CGTv2's payload builder, over op-reth's), src/derive.rs's CgtV2 ports celo-kona's cgt_v2.rs trigger scan (its receipt-scan vectors in tests/fixtures); the L2 allocs themselves (cLabs' l2-allocs.json) are res/l2-allocs.json.zst",
+]

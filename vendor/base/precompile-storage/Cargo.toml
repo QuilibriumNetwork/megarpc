@@ -1,0 +1,47 @@
+[package]
+name = "base-precompile-storage"
+description = "EVM storage abstractions and runtime traits for Base native precompiles"
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# megarpc: evm2 in place of revm and alloy-evm
+evm2 = { workspace = true }
+# alloy
+alloy-primitives.workspace = true
+alloy-sol-types = { package = "alloy-sol-types-161", path = "../../alloy-sol-1.6.1/alloy-sol-types", default-features = false } # megarpc: base/base's lockfile's (1.6.1), beside the workspace's 1.7.x
+
+
+# base
+base-precompile-macros.workspace = true
+
+# misc
+thiserror.workspace = true
+tracing.workspace = true
+derive_more = { workspace = true, features = ["from", "try_into"] }
+
+[dev-dependencies]
+proptest.workspace = true
+alloy-primitives = { workspace = true, features = ["rand"] }
+rstest.workspace = true
+
+[[test]]
+name = "contract"
+required-features = ["test-utils"]
+
+[features]
+default = [ "std" ]
+std = [
+	"alloy-primitives/std",
+	"alloy-sol-types/std",
+	"derive_more/std",
+	"thiserror/std",
+	"tracing/std",
+]
+test-utils = [ "std" ]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

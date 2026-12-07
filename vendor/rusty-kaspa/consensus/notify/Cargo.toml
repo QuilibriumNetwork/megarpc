@@ -1,0 +1,35 @@
+[package]
+name = "kaspa-consensus-notify"
+description = "Kaspa consensus notifier"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[dependencies]
+async-channel = { version = "2.0.0", default-features = false }
+cfg-if = { version = "1.0.0" }
+derive_more = { version = "0.99.17" }
+futures = { version = "0.3.29" }
+kaspa-consensus-core = { path = "../core" }
+kaspa-core = { path = "../../core" }
+kaspa-hashes = { path = "../../crypto/hashes" }
+kaspa-notify = { path = "../../notify" }
+kaspa-utils = { path = "../../utils" }
+log = { version = "0.4.20", default-features = false }
+paste = { version = "1.0.15" }
+thiserror = { version = "2.0.18", default-features = false }
+triggered = { version = "0.1.2" }
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

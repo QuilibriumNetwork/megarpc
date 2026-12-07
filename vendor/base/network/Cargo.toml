@@ -1,0 +1,52 @@
+[package]
+name = "base-common-network"
+description = "Base blockchain RPC behavior abstraction"
+
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# Workspace
+base-common-rpc-types = { workspace = true, features = ["network"] }
+base-common-rpc-types-engine = { workspace = true, features = ["serde"] }
+base-common-consensus = { workspace = true, features = ["alloy-compat", "std"] }
+
+# Alloy
+alloy-network.workspace = true
+alloy-provider.workspace = true
+alloy-transport.workspace = true
+alloy-primitives.workspace = true
+alloy-rpc-types-engine = { workspace = true, features = ["serde", "std"] }
+alloy-consensus = { workspace = true, features = ["std"] }
+
+# misc
+async-trait.workspace = true
+
+
+[dev-dependencies]
+rstest.workspace = true
+
+[features]
+std = [
+	"alloy-consensus/std",
+	"alloy-primitives/std",
+	"alloy-rpc-types-engine/std",
+	"base-common-consensus/std",
+	"base-common-rpc-types-engine/std",
+	"base-common-rpc-types/std",
+]
+serde = [
+	"alloy-consensus/serde",
+	"alloy-primitives/serde",
+	"alloy-rpc-types-engine/serde",
+	"base-common-consensus/serde",
+	"base-common-rpc-types-engine/serde",
+	"base-common-rpc-types/serde",
+]
+reth = [ "base-common-rpc-types/reth", "std" ]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

@@ -1,0 +1,6 @@
+.gradle/
+build/
+megarpc-private/build/
+megarpc-private/src/main/jniLibs/
+megarpc-private/src/main/kotlin/uniffi/
+local.properties

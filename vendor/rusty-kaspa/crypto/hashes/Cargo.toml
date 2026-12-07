@@ -1,0 +1,58 @@
+[package]
+name = "kaspa-hashes"
+description = "Kaspa hashing functions"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+default = ["keccak?/asm", "mem_size", "std", "workflow"]
+no-asm = ["keccak"]
+mem_size = ["kaspa-utils/mem_size"]
+std = ["blake2b_simd/std", "blake3/std", "borsh/std", "faster-hex/std", "js-sys?/std", "kaspa-utils/std", "serde/std", "sha2/std", "wasm-bindgen/std"]
+workflow = ["std", "dep:workflow-wasm", "dep:js-sys"]
+zerocopy = ["dep:zerocopy"]
+
+[dependencies]
+blake2b_simd = { version = "1.0.2", default-features = false }
+blake3 = { version = "1.8.3", default-features = false }
+borsh = { version = "1.5.1", features = ["derive", "rc"], default-features = false }
+faster-hex = { version = "0.10.1", default-features = false }
+js-sys = { version = "0.3.77", default-features = false, optional = true }
+kaspa-utils = { path = "../../utils", default-features = false }
+keccak = { version = "0.1.4", optional = true }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+sha2 = { version = "0.10.8", default-features = false }
+sha2-const-stable = { version = "0.1.0" }
+wasm-bindgen = { version = "0.2.100", default-features = false }
+workflow-wasm = { version = "0.18.0", optional = true }
+zerocopy = { version = "0.8", features = ["derive"], optional = true }
+
+[build-dependencies]
+cc = { version = "1.0.83" }
+
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false }
+rand = { version = "0.8.5" }
+sha3 = { version = "0.10.8" }
+
+[target."cfg(not(target_arch = \"x86_64\"))".dependencies]
+keccak = { version = "0.1.4" }
+
+[[bench]]
+name = "bench"
+harness = false
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

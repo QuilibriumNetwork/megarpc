@@ -1,0 +1,4 @@
+build/
+.build/
+MegarpcPrivateFFI.xcframework/
+Sources/MegarpcPrivate/MegarpcPrivateMobile.swift

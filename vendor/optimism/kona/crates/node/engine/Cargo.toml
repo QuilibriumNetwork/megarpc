@@ -1,0 +1,172 @@
+[package]
+name = "kona-engine"
+description = "An implementation of the OP Stack engine client"
+version = "0.1.2"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# workspace
+kona-genesis.workspace = true
+kona-protocol = {workspace = true, features = ["serde", "std"]}
+kona-providers-alloy.workspace = true
+
+# alloy
+alloy-hardforks.workspace = true
+alloy-eips.workspace = true
+alloy-consensus.workspace = true
+alloy-network.workspace = true
+alloy-transport.workspace = true
+alloy-json-rpc = { workspace = true, optional = true }
+alloy-primitives.workspace = true
+alloy-provider = { workspace = true, features = ["ipc", "reqwest", "reqwest-rustls-tls", "engine-api"] }
+alloy-rpc-client = { workspace = true, optional = true }
+alloy-rpc-types-eth.workspace = true
+alloy-rlp.workspace = true
+alloy-rpc-types-engine = { workspace = true, features = ["jwt", "serde"] }
+
+# op-alloy
+op-alloy-network.workspace = true
+op-alloy-consensus.workspace = true
+op-alloy-provider.workspace = true
+op-alloy-rpc-types.workspace = true
+op-alloy-rpc-types-engine.workspace = true
+
+# general
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tower = { workspace = true, features = ["util"], optional = true }
+derive_more = { workspace = true, features = ["display", "deref", "from_str", "constructor"] }
+serde_json.workspace = true
+
+# metrics
+metrics.workspace = true
+
+[dev-dependencies]
+alloy-json-rpc.workspace = true
+alloy-rpc-client.workspace = true
+tower = { workspace = true, features = ["util"] }
+tracing-subscriber = { workspace = true, features = ["fmt"] }
+kona-registry.workspace = true
+kona-sources.workspace = true
+rand = {workspace = true, features = ["thread_rng"]}
+arbitrary.workspace = true
+op-alloy-rpc-types = {workspace = true, features = ["arbitrary", "k256"]}
+metrics-exporter-prometheus.workspace = true
+rstest.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+url.workspace = true
+
+[features]
+test-utils = [
+	"dep:alloy-json-rpc",
+	"dep:alloy-rpc-client",
+	"dep:tower",
+	"kona-protocol/test-utils",
+	"alloy-primitives/rand",
+]
+
+# Upstream's workspace lints (megarpc: copied, as the crate is outside OP's workspace).
+[lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+unnameable_types = "warn"
+rust_2024_incompatible_pat = "warn"
+
+[lints.rustdoc]
+all = "warn"
+
+[lints.clippy]
+# warn-level lints
+all = { level = "warn", priority = -1 }
+borrow_as_ptr = "warn"
+branches_sharing_code = "warn"
+clear_with_drain = "warn"
+cloned_instead_of_copied = "warn"
+collection_is_never_read = "warn"
+dbg_macro = "warn"
+derive_partial_eq_without_eq = "warn"
+double_must_use = "allow"
+redundant_field_names = "allow"
+doc_markdown = "warn"
+empty_line_after_doc_comments = "warn"
+empty_line_after_outer_attr = "warn"
+enum_glob_use = "warn"
+equatable_if_let = "warn"
+explicit_into_iter_loop = "warn"
+explicit_iter_loop = "warn"
+flat_map_option = "warn"
+from_iter_instead_of_collect = "warn"
+if_not_else = "warn"
+if_then_some_else_none = "warn"
+implicit_clone = "warn"
+imprecise_flops = "warn"
+iter_on_empty_collections = "warn"
+iter_on_single_items = "warn"
+iter_with_drain = "warn"
+iter_without_into_iter = "warn"
+large_stack_frames = "warn"
+manual_assert = "warn"
+manual_clamp = "warn"
+manual_is_variant_and = "warn"
+manual_string_new = "warn"
+match_same_arms = "warn"
+missing_const_for_fn = "warn"
+mutex_integer = "warn"
+naive_bytecount = "warn"
+needless_bitwise_bool = "warn"
+needless_continue = "warn"
+needless_for_each = "warn"
+needless_pass_by_ref_mut = "warn"
+nonstandard_macro_braces = "warn"
+option_as_ref_cloned = "warn"
+option_if_let_else = "warn"
+or_fun_call = "warn"
+path_buf_push_overwrite = "warn"
+read_zero_byte_vec = "warn"
+redundant_clone = "warn"
+redundant_else = "warn"
+single_char_pattern = "warn"
+string_lit_as_bytes = "warn"
+string_lit_chars_any = "warn"
+suboptimal_flops = "warn"
+suspicious_operation_groupings = "warn"
+trailing_empty_array = "warn"
+trait_duplication_in_bounds = "warn"
+transmute_undefined_repr = "warn"
+trivial_regex = "warn"
+tuple_array_conversions = "warn"
+type_repetition_in_bounds = "warn"
+uninhabited_references = "warn"
+unnecessary_self_imports = "warn"
+unnecessary_struct_initialization = "warn"
+unnested_or_patterns = "warn"
+unused_peekable = "warn"
+unused_rounding = "warn"
+use_self = "warn"
+useless_let_if_seq = "warn"
+while_float = "warn"
+zero_sized_map_values = "warn"
+
+# allow-level lints
+as_ptr_cast_mut = "allow"
+cognitive_complexity = "allow"
+debug_assert_with_mut_call = "allow"
+# Enabled per module where the system clock is banned; see `clippy.toml`.
+disallowed_methods = "allow"
+fallible_impl_from = "allow"
+future_not_send = "allow"
+needless_collect = "allow"
+non_send_fields_in_send_ty = "allow"
+redundant_pub_crate = "allow"
+result_large_err = "allow"
+significant_drop_in_scrutinee = "allow"
+significant_drop_tightening = "allow"
+too_long_first_doc_paragraph = "allow"

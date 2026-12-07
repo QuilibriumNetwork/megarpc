@@ -1,0 +1,48 @@
+name = "RACE Testnet"
+public_rpc = "https://racetestnet.io"
+sequencer_rpc = "https://racetestnet.io"
+explorer = "https://testnet.racescan.io/"
+governed_by_optimism = false
+data_availability_type = "eth-da"
+chain_id = 6806
+batch_inbox_addr = "0xff00000000000000000000000000000000006806"
+block_time = 2
+seq_window_size = 3600
+max_sequencer_drift = 600
+
+[hardforks]
+  canyon_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  delta_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  ecotone_time = 0 # Thu 1 Jan 1970 00:00:00 UTC
+  fjord_time = 1749686400 # Thu 12 Jun 2025 00:00:00 UTC
+  granite_time = 1749686400 # Thu 12 Jun 2025 00:00:00 UTC
+  holocene_time = 1749772800 # Fri 13 Jun 2025 00:00:00 UTC
+  pectra_blob_schedule_time = 1742486400 # Thu 20 Mar 2025 16:00:00 UTC
+
+[optimism]
+  eip1559_elasticity = 6
+  eip1559_denominator = 50
+  eip1559_denominator_canyon = 250
+
+[genesis]
+  l2_time = 1719646560
+  [genesis.l1]
+    hash = "0x28dd1dd74080560ef0b02f8f1ae31d1be75b01a70a5be6ef22e673cec538770f"
+    number = 6210400
+  [genesis.l2]
+    hash = "0x994d67464c3368b8eb6f9770087399486b25d721a1868b95bb37de327b49ab89"
+    number = 0
+  [genesis.system_config]
+    batcherAddress = "0x584D61A30C7Ef1E8D547eE02099dADC487f49889"
+    overhead = "0x00000000000000000000000000000000000000000000000000000000000000bc"
+    scalar = "0x00000000000000000000000000000000000000000000000000000000000a6fe0"
+    gasLimit = 30000000
+
+[roles]
+  ProxyAdminOwner = "0xAc78E9B3Aa9373AE4bE2Ba5Bc9F716d7A746A65E"
+
+[addresses]
+  L1StandardBridgeProxy = "0x289179e9d43A35D47239456251F9c2fdbf9fbeA2"
+  OptimismPortalProxy = "0xF2891fc6819CDd6BD9221874619BB03A6277d72A"
+  SystemConfigProxy = "0x07e7A3F25aA73dA15bc19B71FEF8f5511342a409"
+  DisputeGameFactoryProxy = "0xbDC16b0E8C18C5E13Ed02221Aa85598AF486A88f"

@@ -1,0 +1,4 @@
+# Upstream's rustfmt settings that stable rustfmt supports (upstream formats with nightly and
+# also sets indent_style = "Block", imports_granularity = "Module" and
+# group_imports = "StdExternalCrate").
+reorder_imports = true

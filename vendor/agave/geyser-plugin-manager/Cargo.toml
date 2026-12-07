@@ -1,0 +1,44 @@
+[package]
+name = "solana-geyser-plugin-manager"
+description = "The Solana Geyser plugin manager."
+version = "4.4.1"
+authors = ["Anza Maintainers <maintainers@anza.xyz>"]
+repository = "https://github.com/anza-xyz/agave"
+license = "Apache-2.0"
+edition = "2024"
+publish = false
+
+[features]
+agave-unstable-api = []
+
+[dependencies]
+agave-geyser-plugin-interface = { version = "=5.0.0" }
+arc-swap = { version = "1.9.2" }
+bs58 = { version = "0.5.1", default-features = false }
+crossbeam-channel = { version = "0.5.17" }
+json5 = { version = "1.3.1" }
+jsonrpc-core = { version = "18.0.0" }
+lazy-lru = { version = "0.1.3" }
+libloading = { version = "0.9.0" }
+log = { version = "0.4.34" }
+serde_json = { version = "1.0.151" }
+smallvec = { version = "1.16.1", default-features = false, features = ["union"] }
+solana-account = { version = "5.0.0" }
+solana-account-decoder-client-types = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-accounts-db = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-clock = { version = "4.0.0" }
+solana-entry = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-gossip = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-hash = { version = "4.6.0" }
+solana-ledger = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-measure = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-message = { version = "5.0.0" }
+solana-pubkey = { version = "4.3.0", default-features = false }
+solana-rpc = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-runtime = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+solana-signature = { version = "3.5.2", default-features = false }
+solana-transaction = { version = "5.0.0" }
+solana-transaction-context = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api", "bincode"] }
+solana-transaction-status = { git = "https://github.com/anza-xyz/agave", tag = "v4.4.1", features = ["agave-unstable-api"] }
+thiserror = { version = "2.0.20" }
+tokio = { version = "1.53.1" }

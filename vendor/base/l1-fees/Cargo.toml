@@ -1,0 +1,27 @@
+[package]
+name = "base-common-l1-fees"
+description = "Engine-neutral OP-stack L1 fee schedule"
+version = "1.5.6"
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# base
+base-common-flz.workspace = true
+base-common-genesis.workspace = true
+
+# alloy
+alloy-primitives.workspace = true
+
+[features]
+default = [ "std" ]
+std = [
+	"alloy-primitives/std",
+	"base-common-flz/std",
+	"base-common-genesis/std",
+]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

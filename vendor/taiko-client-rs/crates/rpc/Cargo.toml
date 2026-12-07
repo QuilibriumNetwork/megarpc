@@ -1,0 +1,40 @@
+[package]
+name = "taiko-client-rpc"
+description = "L1/L2 RPC, beacon and blob clients for the Taiko driver (taiko-client-rs, vendored)"
+version = "2.3.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "rpc"
+
+[dependencies]
+tracing = { workspace = true }
+alloy = { workspace = true, features = ["std", "providers", "rpc-client", "transports", "contract", "reqwest", "reqwest-rustls-tls"] }
+alloy-eips = { workspace = true, features = ["kzg"] }
+alloy-primitives = { workspace = true }
+alloy-provider = { workspace = true, features = ["ws"] }
+alloy-rpc-types = { workspace = true, features = ["eth", "engine"] }
+alloy-rpc-types-engine = { workspace = true }
+once_cell = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+alethia-reth-primitives = { path = "../../../alethia-reth/crates/primitives", features = ["net"] }
+alethia-reth-rpc-types = { path = "../../../alethia-reth/crates/rpc-types" }
+bindings = { package = "taiko-client-bindings", path = "../bindings" }
+protocol = { package = "taiko-client-protocol", path = "../protocol" }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+hyper = { workspace = true, features = ["server"] }
+hyper-util = { workspace = true }
+http-body-util = { workspace = true }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

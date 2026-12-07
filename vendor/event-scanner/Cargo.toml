@@ -1,0 +1,33 @@
+[package]
+name = "event-scanner"
+description = "Event Scanner: reorg-aware scanning of EVM logs (OpenZeppelin, vendored)"
+version = "1.1.2"
+authors = ["OpenZeppelin"]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+alloy = { workspace = true, features = ["std", "providers", "rpc-types", "sol-types", "transports", "network"] }
+tokio = { workspace = true }
+futures = { workspace = true }
+thiserror = { workspace = true }
+tokio-stream = { workspace = true }
+robust-provider = { path = "../robust-provider" }
+tracing = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+alloy = { workspace = true, features = ["node-bindings", "provider-ws", "rpc-types-anvil", "provider-anvil-api"] }
+test-log = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[features]
+test-utils = ["dep:anyhow"]
+tracing = ["dep:tracing", "robust-provider/tracing"]
+http-subscription = ["robust-provider/http-subscription"]
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

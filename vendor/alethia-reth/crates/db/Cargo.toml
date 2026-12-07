@@ -1,0 +1,29 @@
+[package]
+name = "alethia-reth-db"
+version = "1.4.1"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[dependencies]
+alethia-reth-primitives = { path = "../primitives", features = ["serde"] }
+alloy-primitives = { workspace = true }
+alloy-rlp = { workspace = true }
+reth-codecs = { workspace = true }
+reth-db = { workspace = true }
+reth-db-api = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_with = { workspace = true }
+
+[dev-dependencies]
+alloy-primitives = { workspace = true, features = ["rand"] }
+
+# Vendored: upstream's lint settings, not the workspace's.
+[lints]

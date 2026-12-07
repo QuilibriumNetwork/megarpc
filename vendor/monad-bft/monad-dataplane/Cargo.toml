@@ -1,0 +1,39 @@
+[package]
+name = "monad-dataplane"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# this is necessary for criterion bench options
+# https://bheisler.github.io/criterion.rs/book/faq.html#cargo-bench-gives-unrecognized-option-errors-for-valid-command-line-options
+[lib]
+bench = false
+
+[dependencies]
+monad-executor = { workspace = true }
+monad-types = { workspace = true }
+
+bytes = { workspace = true }
+futures = { workspace = true }
+governor = { workspace = true }
+libc = { workspace = true }
+monoio = { workspace = true }
+socket2 = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+zerocopy = { workspace = true }
+
+[dev-dependencies]
+clap = { workspace = true, features = ["derive"] }
+criterion = { workspace = true }
+env_logger = { workspace = true }
+futures-util = { workspace = true }
+ntest = { workspace = true }
+rand = { workspace = true }
+rstest = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+[[bench]]
+name = "pacing"
+harness = false

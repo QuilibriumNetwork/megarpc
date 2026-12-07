@@ -1,0 +1,34 @@
+[package]
+name = "kaspa-utils-tower"
+description = "Kaspa utilities and middleware for Tower HTTP"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[dependencies]
+cfg-if = { version = "1.0.0" }
+log = { version = "0.4.20", default-features = false }
+
+[target."cfg(not(target_arch = \"wasm32\"))".dependencies]
+bytes = { version = "1.7.1" }
+futures = { version = "0.3.29" }
+http-body = { version = "1.0.1" }
+http-body-util = { version = "0.1.2" }
+pin-project-lite = { version = "0.2.13" }
+tokio = { version = "1.42.1", features = ["sync"] }
+tower-http = { version = "0.5.2", features = ["map-response-body", "map-request-body"] }
+tower = { version = "0.5.1" }
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

@@ -1,0 +1,43 @@
+# BNB Smart Chain mainnet, archive, executed from genesis with Parlia's rules: blocks from bsc's
+# peers (bsc's eth handshake, blobs gossiped with their blocks, sidecars not kept), the chain head
+# from the blocks its validators announce, finality from their attestations (BEP-126).
+#
+#   cargo run --release -p megarpc -- -config configs/bsc.yaml
+#
+# A BSC archive is 10+ TB at 0.45 s blocks: plan the disk accordingly. bsc's bootnodes listen on
+# 30311.
+
+chains:
+  - chain_id: 56
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/bsc/reth
+      mode: archive
+      p2p_port: 30311
+      head:
+        source: native
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/bsc/rocksdb
+  sqlite:
+    path: /data/megarpc/bsc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

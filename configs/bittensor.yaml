@@ -1,0 +1,60 @@
+# Bittensor (finney): subtensor's node in process (Substrate's client running subtensor v496's
+# runtime, from subtensor's polkadot-sdk fork), its finalized chain followed into megarpc's
+# holdings store.
+#
+# - The node imports and finalizes blocks (GRANDPA) without authoring, over ParityDB, keeping
+#   the state and bodies of its last 4,096 finalized blocks; it serves the network as any full
+#   node does, on `execution.p2p_port` (30333).
+# - `bittensor.sync: full` (the default) executes every block from genesis once, so the whole
+#   chain's events pass through the index; `warp` starts from the finalized state by GRANDPA
+#   proofs and sees nothing before it.
+# - Holdings are read from the node's state as the runtime keeps them: TAO (free and reserved)
+#   and each subnet's alpha staked through each hotkey (`alpha:<netuid>/<hotkey>`), as the
+#   runtime's StakeInfoRuntimeApi computes it. Recent activity comes from each finalized block's
+#   events, kept for `activity_window`.
+# - `bittensor.evm` (on by default with `sync: full`, which it needs) serves the chain's EVM as
+#   an EVM chain of its own, eip155:964 (945 on the testnet): ERC-20/721/1155 balances summed from
+#   every Transfer since the EVM went live (finney block 4,345,557), and TAO as eth_getBalance
+#   gives it.
+#
+# For the testnet, chain_id polkadot:8f9cf856bf558a14440e75569c9e5859.
+#
+#   cargo run --release -p megarpc -- -config configs/bittensor.yaml
+
+chains:
+  - chain_id: "polkadot:2f0555cc76fc2840a25a6ea3b9637146"
+    enabled: true
+    activity_window: 30d
+    bittensor:
+      sync: full          # or warp
+      in_peers: 32
+      out_peers: 8
+      trie_cache_mb: 256
+      evm: true           # needs sync: full
+    execution:
+      datadir: /data/megarpc/bittensor/node
+      threads: 8
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/rocksdb
+  sqlite:
+    path: /data/megarpc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

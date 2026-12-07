@@ -1,0 +1,63 @@
+# Kaspa mainnet: rusty-kaspa's node in process, pruned as it runs by default, and its selected
+# chain followed into megarpc's holdings store.
+#
+# - The node syncs from its peers (DNS seeders, or `bootnodes`): the pruning point's proof and
+#   UTXO set, then the blocks after it.
+# - Once it is nearly synced, megarpc imports the pruning point's UTXO set, checks it against
+#   the pruning point header's UTXO commitment (a MuHash over every entry), and from there
+#   applies each chain block's accepted transactions: the outputs they create and spend, and
+#   each transaction's movements. A chain block that leaves the selected chain is reverted.
+# - Balances and unspent outputs are exact from the pruning point on; activity is kept for
+#   `activity_window`. No history is kept beyond that.
+# - KRC-20 starts from Kasplex's snapshot of its state (about 7.5 GB to download, 30 million
+#   balances), checked against the snapshot's state commitment and Kasplex's API, and from the
+#   snapshot's chain block on, each chain block's operations run Kasplex's own contracts. A
+#   `krc20` section can name another seed or API, or turn it off (`enabled: false`).
+# - KCC-20 (tokens on Toccata's covenants) is followed from the chain: each token output's state
+#   is taken from the transaction that creates it, checked against the output's script. The
+#   covenant outputs before the pruning point get their states from their creating
+#   transactions as Kaspa's public REST API serves them, checked the same way against the
+#   imported UTXO set. A `kcc20` section can name another archive (`api`, "" for none) or turn
+#   it off (`enabled: false`).
+#
+# For testnet-10, chain_id kaspa:testnet-10 (default port 16211).
+#
+#   cargo run --release -p megarpc -- -config configs/kaspa.yaml
+
+chains:
+  - chain_id: kaspa:mainnet
+    enabled: true
+    activity_window: 30d
+    # krc20:
+    #   seed: https://seed-krc20.kasplex.org   # or a Kasplex node's ws:// address
+    #   api: https://api.kasplex.org           # "" skips the checkpoint check
+    # kcc20:
+    #   api: https://api.kaspa.org             # kaspa-rest-server with the network's history
+    execution:
+      datadir: /data/megarpc/kaspa/node
+      p2p_port: 16111
+      threads: 4
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/rocksdb
+  sqlite:
+    path: /data/megarpc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

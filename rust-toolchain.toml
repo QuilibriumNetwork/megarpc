@@ -1,0 +1,4 @@
+[toolchain]
+# reth v2.11.0 and evm2 need Rust 1.96 or later; we build on the latest stable.
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

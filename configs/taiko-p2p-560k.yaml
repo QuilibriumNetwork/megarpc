@@ -1,0 +1,45 @@
+# A check: sync Taiko mainnet blocks 0..=560,000 from Taiko peers (no
+# driver, no L1) and execute every block in the embedded alethia-reth node
+# with internal-transfer tracing on. The range covers the genesis-era
+# anchor, where the treasury gets every base fee, and Ontake (538,304),
+# where the header's extra data sets the author's share; every account's
+# balance change must reconcile. Early Taiko blocks are large (303M
+# transactions in these 560k blocks): expect about 80 GB for the node and
+# 60 GB for the index (about 100 KB a block, mostly internal transfers), so
+# this is a server run.
+#
+#   cargo run --release -p megarpc -- -config configs/taiko-p2p-560k.yaml
+
+chains:
+  - chain_id: 167000
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: ./data/taiko-560k/reth
+      p2p_port: 30323
+      head:
+        source: target
+        # Block 560,000.
+        target: "0xca40c596d06210d9bde91e1945c550244ac993234448e4e30711def5f5df316e"
+
+storage:
+  pebble:
+    data_dir: ./data/taiko-560k/rocksdb
+  sqlite:
+    path: ./data/taiko-560k/megarpc.db
+
+api:
+  grpc:
+    enabled: false
+  rest:
+    enabled: true
+    address: "127.0.0.1:28080"
+  jsonrpc:
+    enabled: true
+    address: "127.0.0.1:28545"
+  graphql:
+    enabled: false
+
+log:
+  level: info
+  format: console

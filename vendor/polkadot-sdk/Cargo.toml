@@ -1,0 +1,6 @@
+# Client crates of subtensor's polkadot-sdk fork (RaoFoundation/polkadot-sdk @ cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a),
+# patched in by megarpc's workspace: the executor on wasmtime 36 (vendor/UPSTREAMS.toml
+# [polkadot-sdk-executor]). Its own workspace, so megarpc's lints and formatting don't apply.
+[workspace]
+members = ["sc-executor-wasmtime", "sc-mixnet", "sp-wasm-interface"]
+resolver = "2"

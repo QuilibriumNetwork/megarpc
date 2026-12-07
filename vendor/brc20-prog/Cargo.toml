@@ -1,0 +1,104 @@
+# brc20-prog 0.17.2 (bestinslot-xyz/brc20-programmable-module), vendored for megarpc: see
+# vendor/UPSTREAMS.toml. Upstream's manifest is Cargo.toml.upstream; the differences are
+# rocksdb (the workspace's 0.24, as reth links librocksdb-sys 0.17), no binary (nor dotenvy and
+# tracing-subscriber, which only it used), and no integration tests or benches (they need
+# upstream's unpublished test_utils crate).
+[package]
+name = "brc20-prog"
+version = "0.17.2"
+edition = "2021"
+license = "Apache-2.0"
+description = "BRC20 programmable module - Smart contract execution engine compatible with BRC20 standard"
+homepage = "https://docs.brc20.build"
+repository = "https://github.com/bestinslot-xyz/brc20-programmable-module"
+rust-version = "1.100"
+autobins = false
+autotests = false
+autobenches = false
+autoexamples = false
+
+[features]
+default = ["server"]
+server = [
+    "bip322",
+    "bitcoin",
+    "bitcoincore-rpc",
+    "hyper",
+    "revm",
+    "revm-inspectors",
+    "rlimit",
+    "rocksdb",
+    "rs_merkle",
+    "rust-embed",
+    "subtle",
+    "tower",
+    "tower-http",
+    "tokio",
+]
+
+[dependencies]
+alloy = { version = "2.5.0", features = [
+    "consensus",
+    "eips",
+    "network",
+    "rlp",
+    "rpc",
+    "signers",
+    "sol-types",
+] }
+alloy-rlp = "0.3.16"
+alloy-rpc-types-trace = "2.5.0"
+alloy-sol-types = "1.7.3"
+base64 = "0.23.1"
+# Verification rules are consensus: a new bip322 release needs an activation height (see engine/hardforks.rs).
+bip322 = { version = "0.0.11", optional = true }
+bitcoin = { version = "0.32.7", optional = true }
+bitcoincore-rpc = { version = "0.19.0", optional = true }
+either = { version = "1.15.0" }
+hex = "0.4.3"
+hyper = { version = "1.8.1", optional = true }
+jsonrpsee = { version = "0.26.0", features = ["server", "client", "macros"] }
+lazy_static = "1.5.0"
+nada = "0.2.2"
+revm = { version = "43.0.3", default-features = false, optional = true }
+revm-inspectors = { version = "0.44.3", optional = true }
+revm-bytecode = "43.0.0"
+rlimit = { version = "0.11.0", optional = true }
+# megarpc: 0.24, the workspace's (upstream: 0.25.0). brc20-prog uses only DB::open, get, put,
+# delete, iterators and write batches, which 0.24 has as 0.25 does.
+rocksdb = { version = "0.24.0", optional = true }
+rs_merkle = { version = "1.4.2", optional = true }
+rust-embed = { version = "8.9.0", optional = true }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_either = "0.2.1"
+serde_json = "1.0.145"
+subtle = { version = "2.6.1", optional = true }
+tokio = { version = "1.48.0", optional = true }
+tower = { version = "0.5.2", optional = true }
+tower-http = { version = "0.7.1", features = [
+    "cors",
+    "trace",
+    "auth",
+], optional = true }
+tracing = "0.1.43"
+zstd-safe = "8.2.0"
+sha256 = "1.6.0"
+
+[dev-dependencies]
+alloy-consensus = "2.5.0"
+alloy-network = "2.5.0"
+alloy-rpc-types-eth = "2.5.0"
+alloy-signer = "2.5.0"
+alloy-signer-local = "2.5.0"
+insta = "1.44.3"
+rand = "0.10.3"
+tempfile = "3.23.0"
+
+[lints.rust]
+# Upstream's docs.rs cfg.
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(docsrs)"] }
+
+[lints.clippy]
+# Upstream's code as it is: brc20-prog isn't linted with clippy upstream, and its execution is
+# consensus, so megarpc doesn't rewrite it to clippy's taste.
+all = { level = "allow", priority = -1 }

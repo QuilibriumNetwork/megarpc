@@ -1,0 +1,51 @@
+# Avalanche C-Chain mainnet, archive, executed from genesis with coreth's and SAE's rules
+# (avalanchego v1.15.3). The node joins Avalanche's network as a non-validating peer: it takes as
+# accepted the blocks that validators holding over half of all stake report accepting (their
+# stake from the P-Chain API), and a node far behind syncs from them over p2p. The engine checks
+# every block against its header (from Helicon, its state root against the later header that
+# settles it). `source: rpc_follow` with `rpcs:` instead takes the accepted chain from C-Chain RPCs.
+#
+#   cargo run --release -p megarpc -- -config configs/avalanche.yaml
+#
+# An Avalanche node runs in a process without other reth chains: its account leaves carry
+# coreth's held-asset flag.
+
+chains:
+  - chain_id: 43114
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/avalanche/reth
+      mode: archive
+      p2p_port: 30324
+      head:
+        source: native
+    avalanche:
+      # The validator set's source (this is the default for mainnet).
+      p_chain: https://api.avax.network/ext/bc/P
+      # The share of all stake that must have accepted a block.
+      threshold: 0.5
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/avalanche/rocksdb
+  sqlite:
+    path: /data/megarpc/avalanche/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

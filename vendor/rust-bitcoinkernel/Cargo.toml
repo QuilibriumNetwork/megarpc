@@ -1,0 +1,29 @@
+[package]
+name = "bitcoinkernel"
+version = "0.3.2"
+edition = "2021"
+rust-version = "1.100"
+authors = ["sedited <seb.kung@gmail.com>"]
+description = "Safe Rust bindings to libbitcoinkernel"
+license = "MIT"
+repository = "https://github.com/sedited/rust-bitcoinkernel"
+documentation = "https://docs.rs/bitcoinkernel"
+keywords = ["bitcoin", "ffi", "libbitcoinkernel"]
+categories = ["cryptography::cryptocurrencies"]
+readme = "README.md"
+
+[dependencies]
+libbitcoinkernel-sys = { path = "libbitcoinkernel-sys", version = "0.4.1" }
+
+[dev-dependencies]
+hex = "0.4"
+env_logger = "0.11"
+log = "0.4"
+
+# Upstream's code as it is, under lints newer than its toolchain (clippy 1.100).
+[lints.clippy]
+clone_on_copy = "allow"
+doc_lazy_continuation = "allow"
+missing_safety_doc = "allow"
+new_without_default = "allow"
+needless_return = "allow"

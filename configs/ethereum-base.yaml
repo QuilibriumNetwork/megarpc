@@ -1,0 +1,82 @@
+# Ethereum mainnet and Base mainnet in one process, Base kept at its tip by
+# base-consensus, Base's consensus client, running in process:
+#
+# - base-consensus derives Base's blocks from the batches Base's batcher posts
+#   to Ethereum (with Base's rules from Azul on: Denim's one L1 origin per
+#   second among them): the batcher's transactions read from the embedded
+#   Ethereum node, their blobs from the beacon API below (checked against
+#   their versioned hashes, so the API needn't be trusted; it keeps blobs ~18
+#   days, so a node far behind needs one that keeps more);
+# - and it imports the blocks Base's sequencer gossips ahead of their batches
+#   (signed by the unsafe block signer that Base's SystemConfig names on
+#   Ethereum), which derivation then confirms.
+#
+# Base's node executes from genesis with Base's rules (OP's to Jovian, then
+# Azul, Beryl's B-20 natives, Cobalt's, Denim's 200 ms blocks and BaseTime).
+#
+# Set the Ethereum checkpoint before the first start (see mainnet.yaml).
+#
+#   cargo run --release -p megarpc -- -config configs/ethereum-base.yaml
+
+chains:
+  - chain_id: 1
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/eth/reth
+      mode: archive
+      era:
+        enabled: true
+      p2p_port: 30303
+      threads: 8
+      head:
+        source: helios
+        beacon_rpcs:
+          - https://lodestar-mainnet.chainsafe.io
+        checkpoint: "0x0000000000000000000000000000000000000000000000000000000000000000"
+        rpcs:
+          - https://ethereum-rpc.publicnode.com
+        fallback: rpc_follow
+  - chain_id: 8453
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/base/reth
+      mode: archive
+      p2p_port: 30323
+      threads: 4
+      l1:
+        chain_id: 1
+        beacon: https://ethereum-beacon-api.publicnode.com
+      head:
+        source: native
+      # Base's gossip: libp2p on TCP p2p_port + 2 (30325) and discv5 on UDP
+      # p2p_port + 3 (30326), with Base's bootnodes. Without `advertise`,
+      # discovery learns the node's address from its peers.
+      preconf:
+        enabled: true
+        # advertise: 203.0.113.7:30325
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/rocksdb
+  sqlite:
+    path: /data/megarpc/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

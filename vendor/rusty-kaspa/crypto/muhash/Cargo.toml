@@ -1,0 +1,37 @@
+[package]
+name = "kaspa-muhash"
+description = "Kaspa Muhash library"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[dependencies]
+kaspa-hashes = { path = "../hashes" }
+kaspa-math = { path = "../../math" }
+rand_chacha = { version = "0.3.1" }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+rayon = { version = "1.8.0", optional = true }
+
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false }
+rand = { version = "0.8.5" }
+
+[[bench]]
+name = "bench"
+harness = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+empty_docs = "allow"
+uninlined_format_args = "allow"

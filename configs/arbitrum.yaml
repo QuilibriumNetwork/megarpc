@@ -1,0 +1,53 @@
+# Arbitrum One, archive, executed from Nitro's genesis (block 22,207,817) with Nitro v2.0.8's
+# ArbOS rules, derived as Nitro derives it: the inbox on Ethereum (batches and delayed messages,
+# checked against the Bridge's accumulators, read from finalized L1 blocks) confirms the chain,
+# and once L1 is near the present the sequencer's feed extends it ahead of L1 (a feed block L1
+# disagrees with is replaced). The state at Nitro's genesis comes from `state_dump`: Arbitrum's
+# Nitro genesis database (https://snapshot.arbitrum.foundation/arb1/nitro-genesis-pebble.tar,
+# 32 GB; extract it and point here; only l2chaindata's tables and log are read, and the
+# `nitro_snapshot` example checks them first), imported by hash and checked against the genesis
+# state root. Classic's history (blocks 0–22,207,816) is imported into megarpc's index before
+# the indexer starts, from the same database's freezer (`legacy.freezer`), each block checked
+# against Classic's hashes and roots and the token balances against Nitro's genesis state.
+# (`head.source: rpc_follow` with `head.rpcs` follows RPCs instead.)
+#
+#   cargo run --release -p megarpc -- -config configs/arbitrum.yaml
+
+chains:
+  - chain_id: 42161
+    enabled: true
+    trace_native: true
+    execution:
+      datadir: /data/megarpc/arbitrum/reth
+      mode: archive
+      state_dump: /data/megarpc/arbitrum/nitro-genesis
+      legacy:
+        freezer: /data/megarpc/arbitrum/nitro-genesis/l2chaindata/ancient
+      head:
+        source: native
+      l1:
+        rpc: https://eth.drpc.org
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/arbitrum/rocksdb
+  sqlite:
+    path: /data/megarpc/arbitrum/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

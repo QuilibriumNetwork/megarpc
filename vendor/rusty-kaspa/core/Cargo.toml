@@ -1,0 +1,37 @@
+[package]
+name = "kaspa-core"
+description = "Kaspa core"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[dependencies]
+cfg-if = { version = "1.0.0" }
+futures-util = { version = "0.3.29", default-features = false, features = ["alloc"] }
+log = { version = "0.4.20", default-features = false, features = ["kv"] }
+thiserror = { version = "2.0.18", default-features = false }
+triggered = { version = "0.1.2" }
+wasm-bindgen = { version = "0.2.100", default-features = false }
+workflow-log = { version = "0.18.0" }
+
+[target."cfg(not(target_arch = \"wasm32\"))".dependencies]
+ctrlc = { version = "3.4.1", features = ["termination"] }
+downcast = { version = "0.11.0" }
+log4rs = { version = "1.4.0", features = ["all_components", "gzip", "background_rotation"] }
+num_cpus = { version = "1.16.0" }
+tokio = { version = "1.42.1", features = ["sync", "rt", "macros", "rt-multi-thread", "time"] }
+anyhow = "1.0.97"
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

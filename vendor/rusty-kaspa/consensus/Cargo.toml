@@ -1,0 +1,83 @@
+[package]
+name = "kaspa-consensus"
+description = "Kaspa consensus library"
+rust-version = "1.91.0"
+version = "2.1.0"
+edition = "2024"
+authors = ["Kaspa developers"]
+license = "ISC"
+repository = "https://github.com/kaspanet/rusty-kaspa"
+publish = false
+
+[features]
+html_reports = []
+devnet-prealloc = ["kaspa-consensus-core/devnet-prealloc"]
+test-smt-pruning-diagnostics = ["kaspa-smt-store/test-smt-pruning-diagnostics"]
+
+[dependencies]
+arc-swap = { version = "1.6.0" }
+async-channel = { version = "2.0.0", default-features = false }
+bincode = { version = "1.3.3", default-features = false }
+crossbeam-channel = { version = "0.5.8" }
+faster-hex = { version = "0.10.1", default-features = false }
+futures-util = { version = "0.3.29", default-features = false, features = ["alloc"] }
+indexmap = { version = "2.1.0" }
+itertools = { version = "0.13.0", default-features = false }
+kaspa-addresses = { path = "../crypto/addresses" }
+kaspa-consensus-core = { path = "core" }
+kaspa-consensus-notify = { path = "notify" }
+kaspa-consensusmanager = { path = "../components/consensusmanager" }
+kaspa-core = { path = "../core" }
+kaspa-database = { path = "../database" }
+kaspa-hashes = { path = "../crypto/hashes" }
+kaspa-math = { path = "../math" }
+kaspa-merkle = { path = "../crypto/merkle" }
+kaspa-muhash = { path = "../crypto/muhash" }
+kaspa-notify = { path = "../notify" }
+kaspa-pow = { path = "pow" }
+kaspa-seq-commit = { path = "seq-commit" }
+kaspa-smt = { path = "../crypto/smt" }
+kaspa-smt-store = { path = "smt-store" }
+kaspa-txscript = { path = "../crypto/txscript" }
+kaspa-txscript-errors = { path = "../crypto/txscript/errors" }
+kaspa-utils = { path = "../utils", features = ["sim"] }
+log = { version = "0.4.20", default-features = false }
+once_cell = { version = "1.18.0", default-features = false }
+parking_lot = { version = "0.12.1" }
+rayon = { version = "1.8.0" }
+rocksdb = { version = "0.24.0" }
+secp256k1 = { version = "0.29.0", features = ["global-context", "rand-std", "serde"] }
+serde = { version = "1.0.190", features = ["derive", "rc", "alloc"], default-features = false }
+smallvec = { version = "1.11.1", features = ["serde", "const_generics"] }
+thiserror = { version = "2.0.18", default-features = false }
+tokio = { version = "1.42.1", features = ["sync"] }
+rand = { version = "0.8.5", features = ["small_rng"] }
+
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false }
+serde_json = { version = "1.0.107" }
+flate2 = { version = "1.0.28" }
+rand_distr = { version = "0.4.3" }
+kaspa-txscript-errors = { path = "../crypto/txscript/errors" }
+kaspa-addresses = { path = "../crypto/addresses" }
+
+[target."cfg(not(target_arch = \"wasm32\"))".dev-dependencies]
+tokio = { version = "1.42.1", features = ["sync", "rt", "macros"] }
+
+[[bench]]
+name = "parallel_muhash"
+harness = false
+
+[[bench]]
+name = "check_scripts"
+harness = false
+
+[lints.clippy]
+# Lints newer than upstream's toolchain (clippy 1.100).
+chunks_exact_to_as_chunks = "allow"
+needless_return_with_question_mark = "allow"
+unused_format_specs = "allow"
+useless_borrows_in_formatting = "allow"
+arithmetic_side_effects = "warn"
+empty_docs = "allow"
+uninlined_format_args = "allow"

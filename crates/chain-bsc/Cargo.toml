@@ -1,0 +1,79 @@
+[package]
+name = "megarpc-chain-bsc"
+description = "The BNB Smart Chain family: Parlia's rules on evm2 (ported from reth-bsc, MIT) feeding megarpc's indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-node-core.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+reth-chainspec.workspace = true
+reth-engine-primitives.workspace = true
+reth-ethereum-engine-primitives.workspace = true
+reth-node-api.workspace = true
+reth-node-builder.workspace = true
+reth-node-ethereum.workspace = true
+reth-payload-builder.workspace = true
+reth-payload-builder-primitives.workspace = true
+reth-payload-primitives.workspace = true
+reth-transaction-pool.workspace = true
+reth-consensus.workspace = true
+reth-consensus-common.workspace = true
+reth-ethereum-consensus.workspace = true
+reth-execution-types.workspace = true
+reth-db-api.workspace = true
+reth-provider.workspace = true
+reth-storage-api.workspace = true
+reth-eth-wire.workspace = true
+reth-ethereum-forks.workspace = true
+reth-ethereum-primitives.workspace = true
+reth-network.workspace = true
+reth-network-peers.workspace = true
+reth-evm.workspace = true
+reth-evm-ethereum.workspace = true
+reth-primitives-traits = { workspace = true, features = ["serde"] }
+
+evm2.workspace = true
+evm2-macros.workspace = true
+
+alloy-consensus = { workspace = true, features = ["serde", "k256"] }
+alloy-eips.workspace = true
+alloy-genesis.workspace = true
+alloy-primitives = { workspace = true, features = ["k256"] }
+alloy-rlp = { workspace = true, features = ["derive"] }
+alloy-rpc-types-eth = { workspace = true, features = ["serde"] }
+alloy-sol-types.workspace = true
+bytes.workspace = true
+derive_more.workspace = true
+ed25519-dalek.workspace = true
+ed25519-zebra.workspace = true
+blst.workspace = true
+ripemd.workspace = true
+secp256k1 = { workspace = true, features = ["std", "recovery"] }
+sha2.workspace = true
+eyre.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tokio-stream.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+k256 = { workspace = true, features = ["ecdsa"] }
+reth-trie-common.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+reth-evm.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }

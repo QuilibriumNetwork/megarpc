@@ -1,0 +1,6 @@
+# Vendored from https://github.com/category-labs/monoio at tag 0.2.4-category (MIT OR Apache-2.0),
+# the runtime monad-bft's dataplane runs on; trimmed to the runtime and its macros. See
+# vendor/UPSTREAMS.toml.
+[workspace]
+members = ["monoio", "monoio-macros"]
+resolver = "2"

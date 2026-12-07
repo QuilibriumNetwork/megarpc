@@ -1,0 +1,76 @@
+[package]
+name = "base-consensus-gossip"
+version = "1.5.6"
+description = "Gossip protocol implementation for Base"
+
+edition = "2024"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+# consensus
+base-metrics.workspace = true
+base-protocol.workspace = true
+base-consensus-disc.workspace = true
+base-consensus-peers.workspace = true
+base-common-genesis.workspace = true
+
+# Alloy
+alloy-eips = { workspace = true, features = ["std"] }
+alloy-consensus = { workspace = true, features = ["std"] }
+alloy-rpc-types-engine = { workspace = true, features = ["std"] }
+alloy-primitives = { workspace = true, features = ["k256", "getrandom"] }
+
+# Base Alloy
+base-common-consensus = { workspace = true, features = ["k256"] }
+base-common-rpc-types-engine = { workspace = true, features = ["std", "serde"] }
+
+# Networking
+snap.workspace = true
+futures.workspace = true
+ipnet = { workspace = true, features = ["serde"] }
+discv5 = { workspace = true, features = ["libp2p"] }
+# megarpc: discv5 0.12 no longer re-exports enr, libp2p-identity and multiaddr
+enr = { workspace = true, features = ["k256"] }
+libp2p-identity = { workspace = true, features = ["secp256k1"] }
+libp2p = { workspace = true, features = ["macros", "tokio", "tcp", "dns", "noise", "gossipsub", "ping", "yamux", "identify"] }
+
+# Misc
+lru.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+serde_repr.workspace = true
+serde = { workspace = true, features = ["std"] }
+tracing = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }
+derive_more = { workspace = true, features = ["display", "deref", "debug"] }
+
+# `metrics` feature
+metrics = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+multihash.workspace = true
+metrics-exporter-prometheus.workspace = true
+alloy-rlp = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+rand = { workspace = true, features = ["thread_rng"] }
+tokio = { workspace = true, features = ["test-util"] }
+alloy-chains = { workspace = true, features = ["std"] }
+arbitrary = { workspace = true, features = ["derive"] }
+alloy-primitives = { workspace = true, features = ["arbitrary"] }
+base-common-consensus = { workspace = true, features = ["arbitrary", "k256"] }
+alloy-consensus = { workspace = true, features = ["arbitrary", "k256", "std"] }
+
+[features]
+default = []
+metrics = [
+	"base-consensus-disc/metrics",
+	"base-metrics/metrics",
+	"dep:metrics",
+	"libp2p/metrics",
+]
+
+# (the upstream workspace's lints are not megarpc's)
+[lints]

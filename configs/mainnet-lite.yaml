@@ -1,0 +1,64 @@
+# Ethereum mainnet, lite: a minimal reth node (state history, transactions and receipts for the last
+# 10,064 blocks; reth measures a minimal mainnet node at about 224 GB) started from reth's published
+# snapshot instead of executing every block from genesis, and an index of exact current balances
+# with 30 days of history.
+#
+# On the first start, the node downloads the snapshot's state, headers, recent transactions and
+# state history, and every receipt (about 411 GB from snapshots.reth.rs), recomputes the state's
+# root and checks it against the snapshot block's header (hours), then megarpc checks every block's
+# receipts against its header and computes token balances from them (ERC-20, ERC-721, ERC-1155,
+# as an index built from genesis has them). Once the node's verified chain passes the snapshot's
+# block, indexing continues from there and the old receipts are pruned.
+#
+# Given up against configs/mainnet.yaml (archive): transfer history older than the window, native
+# balances and calls at blocks older than ~10,064 blocks, internal transfers (trace_native), and
+# rebuilding the index from the node.
+#
+#   cargo run --release -p megarpc -- -config configs/mainnet-lite.yaml
+#
+# Before the first start, set head.checkpoint to a recent finalized beacon block root you trust (as
+# in mainnet.yaml).
+
+chains:
+  - chain_id: 1
+    enabled: true
+    activity_window: 30d
+    execution:
+      datadir: /data/megarpc/eth-lite/reth
+      mode: minimal
+      p2p_port: 30303
+      # The newest snapshot reth's service lists; `manifest:` names another (URL or path).
+      snapshot:
+        verify_state: true
+      head:
+        source: helios
+        beacon_rpcs:
+          - https://lodestar-mainnet.chainsafe.io
+        checkpoint: "0x0000000000000000000000000000000000000000000000000000000000000000"
+        rpcs:
+          - https://ethereum-rpc.publicnode.com
+        fallback: rpc_follow
+
+storage:
+  pebble:
+    data_dir: /data/megarpc/eth-lite/rocksdb
+  sqlite:
+    path: /data/megarpc/eth-lite/megarpc.db
+
+api:
+  grpc:
+    enabled: true
+    address: ":9090"
+  rest:
+    enabled: true
+    address: ":8080"
+  jsonrpc:
+    enabled: true
+    address: ":8545"
+  graphql:
+    enabled: true
+    address: ":8547"
+
+log:
+  level: info
+  format: json

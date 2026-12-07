@@ -1,0 +1,254 @@
+--- a/libbitcoinkernel-sys/bitcoin/src/kernel/bitcoinkernel.h
++++ b/libbitcoinkernel-sys/bitcoin/src/kernel/bitcoinkernel.h
+@@ -1212,6 +1212,21 @@
+     uint64_t database_cache_bytes) BITCOINKERNEL_ARG_NONNULL(1);
+ 
+ /**
++ * @brief Set the target size of the block and undo files kept on disk, which turns on
++ * pruning. Once the files grow past it, the oldest are deleted, keeping at least the last
++ * 288 blocks and every block a prune lock holds (see
++ * @ref btck_chainstate_manager_set_prune_lock). If this function is not called, or is
++ * called with 0, every block is kept. (megarpc patch, not in Bitcoin Core.)
++ *
++ * @param[in] chainstate_manager_options Non-null, options to be set.
++ * @param[in] prune_target_bytes         The target in bytes: 0, or at least 550 MiB.
++ * @return                               0 if the set was successful, non-zero if the target is too small.
++ */
++BITCOINKERNEL_API int BITCOINKERNEL_WARN_UNUSED_RESULT btck_chainstate_manager_options_set_prune_target(
++    btck_ChainstateManagerOptions* chainstate_manager_options,
++    uint64_t prune_target_bytes) BITCOINKERNEL_ARG_NONNULL(1);
++
++/**
+  * @brief Sets wipe db in the options. In combination with calling
+  * @ref btck_chainstate_manager_import_blocks this triggers either a full reindex,
+  * or a reindex of just the chainstate database.
+@@ -1270,6 +1285,37 @@
+  */
+ BITCOINKERNEL_API btck_ChainstateManager* BITCOINKERNEL_WARN_UNUSED_RESULT btck_chainstate_manager_create(
+     const btck_ChainstateManagerOptions* chainstate_manager_options) BITCOINKERNEL_ARG_NONNULL(1);
++
++/**
++ * @brief Keep the blocks from a height on from being pruned, as Bitcoin Core's indexes do
++ * with their prune locks: for a caller that still has to read them. Setting a lock under a
++ * name it already has moves it. Disconnecting a block below a lock moves the lock back to
++ * the block's parent. (megarpc patch, not in Bitcoin Core.)
++ *
++ * @param[in] chainstate_manager Non-null.
++ * @param[in] name               Non-null, the lock's name.
++ * @param[in] name_len           Length of the name.
++ * @param[in] height             The first height to keep, or -1 to remove the lock.
++ */
++BITCOINKERNEL_API void btck_chainstate_manager_set_prune_lock(
++    btck_ChainstateManager* chainstate_manager,
++    const char* name,
++    size_t name_len,
++    int32_t height) BITCOINKERNEL_ARG_NONNULL(1, 2);
++
++/**
++ * @brief Whether a peer may be sent the block, by Bitcoin Core's own rule
++ * (PeerManagerImpl::BlockRequestAllowed): a block of the active chain, or, off it, a fully
++ * validated block less than a month older, in time and in proof of work, than the best header.
++ * (megarpc patch, not in Bitcoin Core.)
++ *
++ * @param[in] chainstate_manager Non-null.
++ * @param[in] block_tree_entry   Non-null, the block a peer asked for.
++ * @return                       1 if it may be sent, 0 if not.
++ */
++BITCOINKERNEL_API int btck_chainstate_manager_block_request_allowed(
++    const btck_ChainstateManager* chainstate_manager,
++    const btck_BlockTreeEntry* block_tree_entry) BITCOINKERNEL_ARG_NONNULL(1, 2);
+ 
+ /**
+  * @brief Get the btck_BlockTreeEntry whose associated btck_BlockHeader has the most
+--- a/libbitcoinkernel-sys/bitcoin/src/kernel/bitcoinkernel.cpp
++++ b/libbitcoinkernel-sys/bitcoin/src/kernel/bitcoinkernel.cpp
+@@ -1045,6 +1045,21 @@
+     LOCK(opts.m_mutex);
+     opts.m_db_cache_bytes = database_cache_bytes;
+     opts.m_blockman_options.block_tree_db_params.cache_bytes = kernel::CacheSizes{database_cache_bytes}.block_tree_db;
++    return 0;
++}
++
++int btck_chainstate_manager_options_set_prune_target(btck_ChainstateManagerOptions* chainman_opts, uint64_t prune_target_bytes)
++{
++    if (prune_target_bytes != 0 && prune_target_bytes < MIN_DISK_SPACE_FOR_BLOCK_FILES) {
++        LogError("Failed to set the prune target: it is below the minimum of %d MiB.", MIN_DISK_SPACE_FOR_BLOCK_FILES / 1024 / 1024);
++        return -1;
++    }
++
++    auto& opts{btck_ChainstateManagerOptions::get(chainman_opts)};
++    LOCK(opts.m_mutex);
++    opts.m_blockman_options.prune_target = prune_target_bytes;
++    // As Core's init does: loading a chainstate whose blocks were pruned needs prune mode on.
++    opts.m_chainstate_load_options.prune = prune_target_bytes > 0;
+     return 0;
+ }
+ 
+@@ -1132,8 +1147,33 @@
+         return nullptr;
+     }
+     return btck_BlockTreeEntry::ref(block_index);
++}
++
++void btck_chainstate_manager_set_prune_lock(btck_ChainstateManager* chainstate_manager, const char* name, size_t name_len, int32_t height)
++{
++    auto& chainman{*btck_ChainstateManager::get(chainstate_manager).m_chainman};
++    const std::string lock_name{name, name_len};
++    LOCK(chainman.GetMutex());
++    if (height < 0) {
++        chainman.m_blockman.DeletePruneLock(lock_name);
++    } else {
++        chainman.m_blockman.UpdatePruneLock(lock_name, node::PruneLockInfo{.height_first = height});
++    }
+ }
+ 
++int btck_chainstate_manager_block_request_allowed(const btck_ChainstateManager* chainstate_manager, const btck_BlockTreeEntry* block_tree_entry)
++{
++    // net_processing.cpp's STALE_RELAY_AGE_LIMIT and PeerManagerImpl::BlockRequestAllowed.
++    static constexpr int STALE_RELAY_AGE_LIMIT = 30 * 24 * 60 * 60;
++    auto& chainman{*btck_ChainstateManager::get(chainstate_manager).m_chainman};
++    const CBlockIndex& block_index{btck_BlockTreeEntry::get(block_tree_entry)};
++    LOCK(chainman.GetMutex());
++    if (chainman.ActiveChain().Contains(block_index)) return 1;
++    return block_index.IsValid(BLOCK_VALID_SCRIPTS) && (chainman.m_best_header != nullptr) &&
++           (chainman.m_best_header->GetBlockTime() - block_index.GetBlockTime() < STALE_RELAY_AGE_LIMIT) &&
++           (GetBlockProofEquivalentTime(*chainman.m_best_header, block_index, *chainman.m_best_header, chainman.GetConsensus()) < STALE_RELAY_AGE_LIMIT);
++}
++
+ const btck_BlockTreeEntry* btck_chainstate_manager_get_best_entry(const btck_ChainstateManager* chainstate_manager)
+ {
+     auto& chainman = *btck_ChainstateManager::get(chainstate_manager).m_chainman;
+--- a/libbitcoinkernel-sys/src/lib.rs
++++ b/libbitcoinkernel-sys/src/lib.rs
+@@ -642,8 +642,21 @@
+         chainstate_manager_options: *mut btck_ChainstateManagerOptions,
+         wipe_block_tree_db: c_int,
+         wipe_chainstate_db: c_int,
++    ) -> c_int;
++
++    #[must_use]
++    pub fn btck_chainstate_manager_options_set_database_cache_bytes(
++        chainstate_manager_options: *mut btck_ChainstateManagerOptions,
++        database_cache_bytes: u64,
+     ) -> c_int;
+ 
++    /// megarpc patch (not in Bitcoin Core): turns on pruning.
++    #[must_use]
++    pub fn btck_chainstate_manager_options_set_prune_target(
++        chainstate_manager_options: *mut btck_ChainstateManagerOptions,
++        prune_target_bytes: u64,
++    ) -> c_int;
++
+     pub fn btck_chainstate_manager_options_update_block_tree_db_in_memory(
+         chainstate_manager_options: *mut btck_ChainstateManagerOptions,
+         block_tree_db_in_memory: c_int,
+@@ -665,6 +678,20 @@
+         chainstate_manager_options: *const btck_ChainstateManagerOptions,
+     ) -> *mut btck_ChainstateManager;
+ 
++    /// megarpc patch (not in Bitcoin Core): a prune lock.
++    pub fn btck_chainstate_manager_set_prune_lock(
++        chainstate_manager: *mut btck_ChainstateManager,
++        name: *const c_char,
++        name_len: usize,
++        height: i32,
++    );
++
++    /// megarpc patch (not in Bitcoin Core): Core's rule for serving a block to a peer.
++    pub fn btck_chainstate_manager_block_request_allowed(
++        chainstate_manager: *const btck_ChainstateManager,
++        block_tree_entry: *const btck_BlockTreeEntry,
++    ) -> c_int;
++
+     pub fn btck_chainstate_manager_get_best_entry(
+         chainstate_manager: *const btck_ChainstateManager,
+     ) -> *const btck_BlockTreeEntry;
+--- a/src/state/chainstate.rs
++++ b/src/state/chainstate.rs
+@@ -33,11 +33,13 @@
+     btck_chainstate_manager_get_active_chain, btck_chainstate_manager_get_best_entry,
+     btck_chainstate_manager_get_block_tree_entry_by_hash, btck_chainstate_manager_import_blocks,
+     btck_chainstate_manager_options_create, btck_chainstate_manager_options_destroy,
+-    btck_chainstate_manager_options_set_wipe_dbs,
++    btck_chainstate_manager_options_set_database_cache_bytes,
++    btck_chainstate_manager_options_set_prune_target, btck_chainstate_manager_options_set_wipe_dbs,
+     btck_chainstate_manager_options_set_worker_threads_num,
+     btck_chainstate_manager_options_update_block_tree_db_in_memory,
+     btck_chainstate_manager_options_update_chainstate_db_in_memory,
+-    btck_chainstate_manager_process_block, btck_chainstate_manager_process_block_header,
++    btck_chainstate_manager_block_request_allowed, btck_chainstate_manager_process_block,
++    btck_chainstate_manager_process_block_header, btck_chainstate_manager_set_prune_lock,
+ };
+ 
+ use crate::{
+@@ -424,6 +426,28 @@
+         unsafe { Chain::from_ptr(ptr) }
+     }
+ 
++    /// Keeps the blocks from `height` on from being pruned while the caller still has to
++    /// read them, as Bitcoin Core's indexes do (a megarpc patch to the C API). Setting a lock
++    /// under a name it already has moves it; disconnecting a block below a lock moves the lock
++    /// back to the block's parent. `None` removes the lock.
++    pub fn set_prune_lock(&self, name: &str, height: Option<i32>) {
++        unsafe {
++            btck_chainstate_manager_set_prune_lock(
++                self.inner,
++                name.as_ptr().cast(),
++                name.len(),
++                height.map_or(-1, |h| h.max(0)),
++            );
++        }
++    }
++
++    /// Whether a peer may be sent the block, by Bitcoin Core's own rule (a megarpc patch to
++    /// the C API): a block of the active chain, or, off it, a fully validated block less than a
++    /// month older, in time and in proof of work, than the best header.
++    pub fn block_request_allowed(&self, entry: &BlockTreeEntry) -> bool {
++        unsafe { btck_chainstate_manager_block_request_allowed(self.inner, entry.as_ptr()) != 0 }
++    }
++
+     /// Get the block tree entry with the most known cumulative proof of work.
+     ///
+     /// This is tracked internally by the ChainstateManager.
+@@ -566,6 +590,41 @@
+         self
+     }
+ 
++    /// Sets the total database cache (block tree database, chainstate database and the
++    /// in-memory coins cache); 450 MiB if not set.
++    ///
++    /// # Errors
++    /// Returns [`KernelError::InvalidOptions`] for less than 4 MiB (or, on 32-bit systems,
++    /// more than 1 GiB).
++    pub fn database_cache_bytes(self, bytes: u64) -> Result<Self, KernelError> {
++        let result =
++            unsafe { btck_chainstate_manager_options_set_database_cache_bytes(self.inner, bytes) };
++        if c_helpers::success(result) {
++            Ok(self)
++        } else {
++            Err(KernelError::InvalidOptions(format!(
++                "a database cache of {bytes} bytes is out of range"
++            )))
++        }
++    }
++
++    /// Turns on pruning (a megarpc patch to the C API): once the block and undo files grow
++    /// past `bytes`, the oldest are deleted, keeping at least the last 288 blocks and every
++    /// block a prune lock holds ([`ChainstateManager::set_prune_lock`]). 0 keeps every block.
++    ///
++    /// # Errors
++    /// Returns [`KernelError::InvalidOptions`] for a target below 550 MiB (other than 0).
++    pub fn prune_target(self, bytes: u64) -> Result<Self, KernelError> {
++        let result = unsafe { btck_chainstate_manager_options_set_prune_target(self.inner, bytes) };
++        if c_helpers::success(result) {
++            Ok(self)
++        } else {
++            Err(KernelError::InvalidOptions(format!(
++                "a prune target of {bytes} bytes is below 550 MiB"
++            )))
++        }
++    }
++
+     /// Configures database wiping behavior.
+     ///
+     /// When enabled, this will delete and recreate the specified databases on

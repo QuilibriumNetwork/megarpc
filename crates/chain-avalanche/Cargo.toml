@@ -1,0 +1,82 @@
+[package]
+name = "megarpc-chain-avalanche"
+description = "The Avalanche C-Chain: an embedded reth node with coreth's and SAE's rules feeding megarpc's indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+megarpc-config.workspace = true
+megarpc-index.workspace = true
+megarpc-node-core.workspace = true
+megarpc-store.workspace = true
+megarpc-types.workspace = true
+
+reth-chainspec.workspace = true
+reth-codecs.workspace = true
+reth-consensus.workspace = true
+reth-engine-primitives.workspace = true
+reth-engine-tree.workspace = true
+reth-ethereum-engine-primitives.workspace = true
+reth-ethereum-consensus.workspace = true
+reth-ethereum-primitives.workspace = true
+reth-evm.workspace = true
+reth-evm-ethereum.workspace = true
+reth-execution-types.workspace = true
+reth-network-peers.workspace = true
+reth-node-api.workspace = true
+reth-node-builder.workspace = true
+reth-payload-builder.workspace = true
+reth-payload-builder-primitives.workspace = true
+reth-payload-primitives.workspace = true
+reth-provider.workspace = true
+reth-rpc-traits.workspace = true
+reth-storage-api.workspace = true
+reth-storage-overlay.workspace = true
+reth-transaction-pool.workspace = true
+# Account extensions carry coreth's held-asset flag (and turn them on across reth and evm2).
+reth-node-ethereum = { workspace = true, features = ["account-ext"] }
+reth-primitives-traits = { workspace = true, features = ["serde", "reth-codec"] }
+
+evm2 = { workspace = true, features = ["account-ext"] }
+evm2-macros.workspace = true
+
+alloy-consensus = { workspace = true, features = ["serde"] }
+alloy-eips.workspace = true
+alloy-genesis.workspace = true
+alloy-primitives = { workspace = true, features = ["k256"] }
+alloy-rlp.workspace = true
+alloy-rpc-types-engine.workspace = true
+alloy-serde.workspace = true
+alloy-sol-types.workspace = true
+alloy-rpc-types-eth = { workspace = true, features = ["serde"] }
+alloy-trie = { workspace = true, features = ["account-ext"] }
+blst.workspace = true
+bs58.workspace = true
+bytes.workspace = true
+eyre.workspace = true
+futures.workspace = true
+p256.workspace = true
+prost.workspace = true
+rcgen.workspace = true
+reqwest.workspace = true
+ripemd.workspace = true
+rustls = { workspace = true, features = ["ring", "std"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-stream.workspace = true
+tracing.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+tracing-subscriber.workspace = true

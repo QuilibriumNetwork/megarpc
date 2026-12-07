@@ -1,0 +1,29 @@
+[package]
+name = "megarpc-private-client"
+description = "Client for megarpc's private queries: PIR lookups, anonymous tokens and a JSON-RPC router"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["native"]
+# Direct HTTP and a tokio clock, for native use and tests.
+native = ["dep:reqwest", "dep:tokio", "dep:getrandom"]
+
+[dependencies]
+alloy-primitives.workspace = true
+async-trait.workspace = true
+megarpc-private-proto.workspace = true
+rand = { workspace = true, features = ["std_rng"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+getrandom = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
