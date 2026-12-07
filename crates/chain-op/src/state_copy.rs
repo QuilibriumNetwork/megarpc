@@ -18,7 +18,7 @@ use alloy_consensus::Header;
 use alloy_primitives::{B256, keccak256};
 use eyre::{WrapErr, bail, ensure};
 use reth_db::DatabaseEnv;
-use reth_db::mdbx::DatabaseArguments;
+use reth_db::mdbx::{DatabaseArguments, MaxReadTransactionDuration};
 use reth_db_api::cursor::{DbCursorRO, DbCursorRW, DbDupCursorRW};
 use reth_db_api::models::ClientVersion;
 use reth_db_api::tables;
@@ -139,7 +139,10 @@ where
     } else {
         std::fs::write(&importing, "").wrap_err_with(|| format!("writing {}", importing.display()))?;
         let source_path = source_db(source);
-        let source_env = reth_db::open_db_read_only(&source_path, DatabaseArguments::new(ClientVersion::default()))
+        // the copy reads the whole state in one transaction; mdbx otherwise ends it after five minutes
+        let args = DatabaseArguments::new(ClientVersion::default())
+            .with_max_read_transaction_duration(Some(MaxReadTransactionDuration::Unbounded));
+        let source_env = reth_db::open_db_read_only(&source_path, args)
             .wrap_err_with(|| format!("opening {} read-only", source_path.display()))?;
         tracing::info!(source = %source_path.display(), block = first.number, "copying a datadir's state (this takes a while)");
         let copied = copy_state(&source_env, &factory)?;

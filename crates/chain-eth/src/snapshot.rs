@@ -11,8 +11,9 @@
 //! the node's pruning (`execution.mode`) drops the old receipts once it has.
 //!
 //! A marker in the datadir records the snapshot's block, so a restart resumes the seed. Until the
-//! install is done, the snapshot's manifest is kept in the datadir instead, so a restart finishes
-//! that snapshot: reth's download keeps the files already in place that verify.
+//! install is done, the snapshot's manifest is kept in the datadir too, so a restart finishes that
+//! snapshot: an unfinished download is resumed (reth's download keeps the files already in place
+//! that verify), and a finished one goes on to the state check.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -32,8 +33,9 @@ use serde::{Deserialize, Serialize};
 /// The marker's file name in the datadir.
 pub const MARKER: &str = "megarpc-snapshot.json";
 
-/// The manifest of the snapshot being installed, in the datadir until the install is done. Left
-/// empty, it stands for the configured snapshot, and the datadir's files that snapshot doesn't
+/// The manifest of the snapshot being installed, in the datadir until the install is done; the
+/// marker joins it once the download is, and the state check is what remains. Left empty without
+/// a marker, it stands for the configured snapshot, and the datadir's files that snapshot doesn't
 /// list are removed before it is installed, so a datadir holding part of another install can be
 /// finished.
 pub const PENDING: &str = "megarpc-snapshot-pending.json";
@@ -121,7 +123,7 @@ fn plan(spec: &ChainSpec, block: u64, apply: bool) -> SeedPlan {
 pub fn verify_state_root(datadir: &Path, block: u64) -> eyre::Result<B256> {
     use reth_ethereum::EthPrimitives;
     use reth_ethereum::provider::HeaderProvider;
-    use reth_ethereum::provider::db::mdbx::DatabaseArguments;
+    use reth_ethereum::provider::db::mdbx::{DatabaseArguments, MaxReadTransactionDuration};
     use reth_ethereum::provider::db::{Database, open_db_read_only};
     use reth_ethereum::provider::providers::StaticFileProvider;
     use reth_ethereum::trie::trie_cursor::noop::NoopTrieCursorFactory;
@@ -130,7 +132,10 @@ pub fn verify_state_root(datadir: &Path, block: u64) -> eyre::Result<B256> {
     let headers = StaticFileProvider::<EthPrimitives>::read_only(datadir.join("static_files"))?;
     let header =
         headers.header_by_number(block)?.ok_or_else(|| eyre!("the snapshot has no header for its block {block}"))?;
-    let db = open_db_read_only(datadir.join("db"), DatabaseArguments::default())?;
+    // the whole state is read in one transaction, for hours; mdbx otherwise ends it after five minutes
+    let args =
+        DatabaseArguments::default().with_max_read_transaction_duration(Some(MaxReadTransactionDuration::Unbounded));
+    let db = open_db_read_only(datadir.join("db"), args)?;
     let tx = db.tx()?;
     let root = StateRoot::new(NoopTrieCursorFactory::default(), DatabaseHashedCursorFactory::new(&tx))
         .root()
@@ -194,9 +199,14 @@ pub async fn bootstrap(exec: &ExecutionConfig, spec: &Arc<ChainSpec>) -> eyre::R
     let Some(snapshot) = &exec.snapshot else { return Ok(None) };
     let datadir = &exec.datadir;
     let marker_path = datadir.join(MARKER);
+    let pending = datadir.join(PENDING);
     if let Ok(raw) = std::fs::read(&marker_path) {
-        let marker: Marker = serde_json::from_slice(&raw).map_err(|e| eyre!("{}: {e}", marker_path.display()))?;
-        if !marker.state_verified && snapshot.verify_state {
+        let mut marker: Marker = serde_json::from_slice(&raw).map_err(|e| eyre!("{}: {e}", marker_path.display()))?;
+        if pending.exists() {
+            tracing::info!(datadir = %datadir.display(), block = marker.block,
+                "finishing the snapshot install: its download is done");
+            marker = finish(datadir, marker, snapshot.verify_state).await?;
+        } else if !marker.state_verified && snapshot.verify_state {
             bail!(
                 "{}: the snapshot's state wasn't verified when it was installed; remove the datadir to start again",
                 marker_path.display()
@@ -204,7 +214,6 @@ pub async fn bootstrap(exec: &ExecutionConfig, spec: &Arc<ChainSpec>) -> eyre::R
         }
         return Ok(Some(plan(spec, marker.block, marker.apply)));
     }
-    let pending = datadir.join(PENDING);
     let install = install_state(datadir)?;
     match install {
         Install::NotOurs if exec.mode.is_pruned() => {
@@ -246,20 +255,29 @@ pub async fn bootstrap(exec: &ExecutionConfig, spec: &Arc<ChainSpec>) -> eyre::R
         .execute::<EthereumNode>()
         .await?
         .ok_or_else(|| eyre!("the snapshot download installed nothing"))?;
-    let block = prepared.manifest.block;
     check_chain(prepared.manifest.chain_id, spec)?;
+    let marker = Marker { block: prepared.manifest.block, apply: exec.mode.is_pruned(), state_verified: false };
+    // beside the pending manifest, the marker says the download is done and the state check isn't
+    write_atomically(&marker_path, &serde_json::to_vec_pretty(&marker)?)?;
+    let marker = finish(datadir, marker, snapshot.verify_state).await?;
+    Ok(Some(plan(spec, marker.block, marker.apply)))
+}
 
-    if snapshot.verify_state {
+/// Checks a downloaded snapshot's state if `verify_state`, then ends the install by removing the
+/// pending manifest. The node hasn't run on the datadir yet, so its state is still the snapshot
+/// block's.
+async fn finish(datadir: &Path, mut marker: Marker, verify_state: bool) -> eyre::Result<Marker> {
+    if verify_state && !marker.state_verified {
+        let block = marker.block;
         tracing::info!(block, "recomputing the snapshot's state root (hours on mainnet)");
-        let dir = datadir.clone();
+        let dir = datadir.to_path_buf();
         let root = tokio::task::spawn_blocking(move || verify_state_root(&dir, block)).await??;
         tracing::info!(block, %root, "the snapshot's state matches its block's state root");
+        marker.state_verified = true;
+        write_atomically(&datadir.join(MARKER), &serde_json::to_vec_pretty(&marker)?)?;
     }
-    let marker = Marker { block, apply: exec.mode.is_pruned(), state_verified: snapshot.verify_state };
-    // the marker first: a datadir with neither file would pass for a node of its own
-    write_atomically(&marker_path, &serde_json::to_vec_pretty(&marker)?)?;
-    std::fs::remove_file(&pending)?;
-    Ok(Some(plan(spec, block, marker.apply)))
+    std::fs::remove_file(datadir.join(PENDING))?;
+    Ok(marker)
 }
 
 #[cfg(test)]
@@ -326,6 +344,20 @@ mod tests {
         assert_eq!(install_state(&datadir).unwrap(), Install::Adopt);
         std::fs::write(datadir.join(PENDING), b"").unwrap();
         assert_eq!(install_state(&datadir).unwrap(), Install::Adopt);
+    }
+
+    #[tokio::test]
+    async fn finishing_a_downloaded_install_ends_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(PENDING), b"{}").unwrap();
+        let marker = Marker { block: 7, apply: true, state_verified: false };
+        // with the check off, nothing is read: the install just ends
+        let marker = finish(dir.path(), marker, false).await.unwrap();
+        assert!(!marker.state_verified && !dir.path().join(PENDING).exists());
+        // with it on, a state that can't be checked keeps the install pending
+        std::fs::write(dir.path().join(PENDING), b"{}").unwrap();
+        assert!(finish(dir.path(), marker, true).await.is_err());
+        assert!(dir.path().join(PENDING).exists());
     }
 
     #[test]
