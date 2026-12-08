@@ -56,7 +56,8 @@ impl<F: Family> IndexerSetup<F> {
         Node::Provider: reth_storage_api::HeaderProvider<Header = alloy_consensus::Header>
             + reth_storage_api::ReceiptProvider<Receipt = R>
             + reth_storage_api::BlockHashReader
-            + reth_storage_api::BlockNumReader,
+            + reth_storage_api::BlockNumReader
+            + reth_storage_api::PruneCheckpointReader,
         R: alloy_consensus::TxReceipt<Log = alloy_primitives::Log> + Clone + Send + Sync + 'static,
         alloy_consensus::ReceiptWithBloom<R>: alloy_eips::eip2718::Encodable2718,
         TxEnvFor<Node::Evm>: FromRecoveredTx<CallTx>,

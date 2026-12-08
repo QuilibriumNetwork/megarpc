@@ -120,7 +120,12 @@ pub async fn launch_with_spec(
     check_head(exec)?;
     // an empty datadir with a snapshot configured is installed from it first
     let seed = snapshot::bootstrap(exec, &spec).await?;
-    let config = launch::node_config(chain, exec, spec)?;
+    let mut config = launch::node_config(chain, exec, spec)?;
+    if seed.is_some_and(|s| s.apply) && megarpc_node_core::seed::holds_receipts(&store)? {
+        // the seed reads every receipt up to the snapshot's block; `Before(0)` prunes none
+        config.pruning.receipts_before = Some(0);
+        tracing::info!(chain = %chain.chain_id, "keeping every receipt until the seed is done");
+    }
     let family = Arc::new(EthFamily::new(config.chain.clone()));
     let database = launch::open_database(&config)?;
     let runtime = launch::runtime(exec)?;

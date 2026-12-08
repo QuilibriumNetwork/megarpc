@@ -10,8 +10,10 @@
 //! the snapshot's block, and indexing resumes after it. Token balances so come out exactly as an
 //! index built from genesis has them. Native balances come from the node's state.
 //!
-//! The scan resumes where it stopped (the store's seed cursor), and the node prunes nothing while
-//! it runs: reth's pruner waits for the execution extension's first finished height.
+//! The scan resumes where it stopped (the store's seed cursor). The node must keep every receipt
+//! until it is done: reth's live pruner waits for the execution extension's first finished height,
+//! but a staged sync's prune stage doesn't, so the node is launched without receipt pruning while
+//! a seed is unfinished ([`holds_receipts`]).
 
 use std::time::Duration;
 
@@ -21,8 +23,10 @@ use alloy_eips::eip2718::Encodable2718;
 use alloy_primitives::{B256, Bloom, Log, U256};
 use eyre::{bail, eyre};
 use megarpc_index::IndexPipeline;
+use megarpc_store::ChainStore;
 use megarpc_types::{ChainId, ExecutedBlock, ExecutedTx, Header, LogEntry};
-use reth_storage_api::{BlockHashReader, BlockNumReader, HeaderProvider, ReceiptProvider};
+use reth_prune_types::PruneSegment;
+use reth_storage_api::{BlockHashReader, BlockNumReader, HeaderProvider, PruneCheckpointReader, ReceiptProvider};
 
 use crate::ChainStatus;
 
@@ -174,6 +178,12 @@ fn receipts_block<R: TxReceipt<Log = Log>>(
     }
 }
 
+/// Whether a node whose datadir came from a snapshot must keep every receipt: until the seed is
+/// done, which is when the store starts indexing.
+pub fn holds_receipts(store: &ChainStore) -> eyre::Result<bool> {
+    Ok(store.hot().sync_state()?.is_none())
+}
+
 /// Runs the seed to its end (see the module's docs), resuming where it stopped; does nothing
 /// once the store is indexing.
 pub async fn run<P, R>(
@@ -188,6 +198,7 @@ where
         + ReceiptProvider<Receipt = R>
         + BlockHashReader
         + BlockNumReader
+        + PruneCheckpointReader
         + Clone
         + Send
         + Sync
@@ -201,6 +212,15 @@ where
     }
     let cursor = store.seed_cursor()?;
     let mut next = cursor.map_or(1, |c| c + 1);
+    if let Some(pruned) = provider.get_prune_checkpoint(PruneSegment::Receipts)?.and_then(|c| c.block_number)
+        && pruned >= next
+        && next <= plan.block
+    {
+        bail!(
+            "the node has pruned the receipts through block {pruned}, but the seed needs them from block {next}: \
+             the datadir must be installed from a snapshot again"
+        );
+    }
     let mut parent = if let Some(c) = cursor {
         let p = provider.clone();
         tokio::task::spawn_blocking(move || p.header_by_number(c))
@@ -279,6 +299,9 @@ where
     }
     status.set_head_problem(None);
     tracing::info!(chain = %chain_id, block = plan.block, "{what}: done");
+    if plan.apply {
+        tracing::info!(chain = %chain_id, "the receipts the seed read are pruned from the node's next start");
+    }
     Ok(())
 }
 
@@ -320,6 +343,22 @@ mod tests {
         (headers, all, genesis.hash_slow())
     }
 
+    #[test]
+    fn a_held_minimal_node_prunes_no_receipts() {
+        use reth_node_core::args::PruningArgs;
+        use reth_prune_types::{PruneMode, PrunePurpose};
+
+        let held = PruningArgs { minimal: true, receipts_before: Some(0), ..Default::default() };
+        let config = held.prune_config(&*reth_chainspec::MAINNET).unwrap();
+        assert_eq!(config.segments.receipts, Some(PruneMode::Before(0)));
+        // the rest of minimal mode stays
+        let minimal =
+            PruningArgs { minimal: true, ..Default::default() }.prune_config(&*reth_chainspec::MAINNET).unwrap();
+        assert_eq!(config.segments.bodies_history, minimal.segments.bodies_history);
+        assert_ne!(minimal.segments.receipts, config.segments.receipts);
+        let target = PruneMode::Before(0).prune_target_block(26_572_212, PruneSegment::Receipts, PrunePurpose::User);
+        assert_eq!(target.unwrap(), None);
+    }
     #[test]
     fn a_chain_committing_to_its_receipts_checks() {
         let (headers, receipts, genesis) = chain(0);
