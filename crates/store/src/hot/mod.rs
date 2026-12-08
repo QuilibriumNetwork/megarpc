@@ -5,7 +5,7 @@ mod keys;
 
 pub(crate) use keys::prefix_upper_bound;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -23,17 +23,18 @@ pub enum BalanceSource {
     /// Summed from Transfer events.
     #[default]
     Logs,
-    /// Read with `balanceOf` from chain state, because the token changes
-    /// balances without events (rebasing, minting without events). Holder
-    /// lists still come from events.
+    /// Read from chain state (an ERC-20's `balanceOf(owner)`, an ERC-1155's
+    /// `balanceOf(owner, id)`), because the token changes balances without
+    /// events (rebasing, minting without events). Holder lists still come
+    /// from events.
     StateQuery,
 }
 
 /// What applying blocks noticed beyond the writes themselves.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ApplyReport {
-    /// ERC-20s whose log-derived balance went negative in these blocks and
-    /// were switched to [`BalanceSource::StateQuery`].
+    /// ERC-20s and ERC-1155s a log-derived balance of which went negative in
+    /// these blocks, switched to [`BalanceSource::StateQuery`].
     pub switched_to_state_query: BTreeSet<Address>,
 }
 
@@ -284,14 +285,26 @@ impl HotStore {
         Ok(out)
     }
 
-    /// Every ERC-1155 position the owner holds.
+    /// Every ERC-1155 position the owner holds, with its balance as the logs summed it. A token
+    /// answered from state lists every position its logs leave nonzero, a negative one with a
+    /// balance of zero: its balance is the state's `balanceOf(owner, id)`.
     pub fn erc1155_for_owner(&self, owner: Address) -> Result<Vec<Erc1155Balance>> {
         let mut out = Vec::new();
+        let mut from_state: HashMap<Address, bool> = HashMap::new();
         self.scan(&keys::erc1155_list_prefix(self.chain_id, owner), |key, _| {
             let token = Address::from_slice(&key[29..49]);
             let id = keys::id_from_bytes(&key[49..81]);
             let balance = self.erc1155_balance(owner, token, id)?;
-            if !balance.is_zero() {
+            let listed = !balance.is_zero() || {
+                if let Some(&state) = from_state.get(&token) {
+                    state
+                } else {
+                    let state = self.balance_source(token)? == BalanceSource::StateQuery;
+                    from_state.insert(token, state);
+                    state
+                }
+            };
+            if listed {
                 out.push(Erc1155Balance {
                     chain_id: self.chain_id,
                     owner,
@@ -588,13 +601,19 @@ impl HotStore {
     /// receipts) through block `through`, in one synced batch with the seed's progress: balances
     /// only, with no block hashes, revert data, history or sync state, since nothing before the
     /// seed's end is ever reverted. Refuses once the store is indexing.
+    ///
+    /// `deltas` are the blocks' changes in block order, a holding's once per block. They're summed
+    /// per holding (so an NFT that changes hands twice among them lands with its last owner), and a
+    /// token a holding of which goes negative after any of the blocks is answered from state, as
+    /// applying them block by block does.
     pub fn seed(&self, deltas: &[BalanceDelta], through: u64) -> Result<ApplyReport> {
         if self.sync_state()?.is_some() {
             return Err(StoreError::Invalid("a seed applies to a store that isn't indexing yet".into()));
         }
         let mut w = Writer::new(&self.db);
         let mut report = ApplyReport::default();
-        self.apply_deltas(&mut w, deltas, &mut report)?;
+        let summed = self.sum_seed(&mut w, deltas, through, &mut report)?;
+        self.apply_deltas(&mut w, &summed, &mut report)?;
         w.put(keys::seed_cursor(self.chain_id), codec::encode_u64(through));
         self.commit(w, &[StoreEvent::Reset])?;
         Ok(report)
@@ -671,7 +690,7 @@ impl HotStore {
         for &number in numbers {
             let block = self.revert_data(number)?.ok_or(StoreError::NoRevertData(number))?;
             let negated: Vec<BalanceDelta> =
-                block.deltas.iter().map(|d| BalanceDelta { delta: -d.delta, ..d.clone() }).collect();
+                block.deltas.iter().map(|d| BalanceDelta { delta: d.delta.wrapping_neg(), ..d.clone() }).collect();
             self.apply_deltas(&mut w, &negated, &mut report)?;
             w.delete(keys::block_hash(self.chain_id, number));
             w.delete(keys::revert_data(self.chain_id, number));
@@ -705,6 +724,62 @@ impl HotStore {
         Ok(())
     }
 
+    /// A seed's changes summed per holding, through block `through` (see [`Self::seed`]).
+    fn sum_seed(
+        &self,
+        w: &mut Writer<'_>,
+        deltas: &[BalanceDelta],
+        through: u64,
+        report: &mut ApplyReport,
+    ) -> Result<Vec<BalanceDelta>> {
+        type Holding = (Address, Address, Option<U256>, TokenType);
+        let mut steps: BTreeMap<Holding, Vec<I256>> = BTreeMap::new();
+        for d in deltas {
+            self.check_chain(d.chain_id)?;
+            steps.entry((d.owner, d.token_address, d.token_id, d.token_type)).or_default().push(d.delta);
+        }
+        let mut summed = Vec::with_capacity(steps.len());
+        for ((owner, token, id, token_type), steps) in steps {
+            let key = match (token_type, id) {
+                (TokenType::Erc20, _) => Some(keys::erc20_balance(self.chain_id, owner, token)),
+                (TokenType::Erc1155, Some(id)) => Some(keys::erc1155_balance(self.chain_id, owner, token, id)),
+                _ => None,
+            };
+            // the balance after each block, from the one before the seed's blocks
+            if let Some(key) = key {
+                let mut balance = w.balance(&key)?;
+                for step in &steps {
+                    balance = balance.wrapping_add(*step);
+                    if balance.is_negative() {
+                        self.answer_from_state(w, token, report);
+                        break;
+                    }
+                }
+            }
+            let delta = steps.iter().fold(I256::ZERO, |sum, step| sum.wrapping_add(*step));
+            if !delta.is_zero() {
+                summed.push(BalanceDelta {
+                    chain_id: self.chain_id,
+                    owner,
+                    token_address: token,
+                    token_id: id,
+                    token_type,
+                    delta,
+                    block_number: through,
+                });
+            }
+        }
+        Ok(summed)
+    }
+
+    /// Answers `token`'s balances from state from now on: some went negative, so it moves them
+    /// without events.
+    fn answer_from_state(&self, w: &mut Writer<'_>, token: Address, report: &mut ApplyReport) {
+        if report.switched_to_state_query.insert(token) {
+            w.put(keys::balance_source(self.chain_id, token), vec![1]);
+        }
+    }
+
     fn apply_deltas(&self, w: &mut Writer<'_>, deltas: &[BalanceDelta], report: &mut ApplyReport) -> Result<()> {
         // Debits first, so when an NFT changes hands within a block the old
         // owner's removal of the owner lookup lands before the new owner's.
@@ -716,12 +791,12 @@ impl HotStore {
                 TokenType::Native => {
                     let key = keys::native_balance(self.chain_id, d.owner);
                     let current = w.balance(&key)?;
-                    w.put(key, codec::encode_balance(current + d.delta));
+                    w.put(key, codec::encode_balance(current.wrapping_add(d.delta)));
                 }
                 TokenType::Erc20 => {
                     let key = keys::erc20_balance(self.chain_id, d.owner, d.token_address);
                     let list = keys::token_list(self.chain_id, d.owner, d.token_address);
-                    let balance = w.balance(&key)? + d.delta;
+                    let balance = w.balance(&key)?.wrapping_add(d.delta);
                     if balance.is_zero() {
                         w.delete(key);
                         w.delete(list);
@@ -731,8 +806,7 @@ impl HotStore {
                         // restores it, and answer from state from now on.
                         w.put(key, codec::encode_balance(balance));
                         w.delete(list);
-                        w.put(keys::balance_source(self.chain_id, d.token_address), vec![1]);
-                        report.switched_to_state_query.insert(d.token_address);
+                        self.answer_from_state(w, d.token_address, report);
                     } else {
                         w.put(key, codec::encode_balance(balance));
                         w.put(list, vec![1]);
@@ -761,16 +835,17 @@ impl HotStore {
                     let Some(id) = d.token_id else { continue };
                     let key = keys::erc1155_balance(self.chain_id, d.owner, d.token_address, id);
                     let list = keys::erc1155_list(self.chain_id, d.owner, d.token_address, id);
-                    let balance = w.balance(&key)? + d.delta;
+                    let balance = w.balance(&key)?.wrapping_add(d.delta);
                     if balance.is_zero() {
                         w.delete(key);
                         w.delete(list);
                     } else {
+                        // a negative total stays listed: its token moves balances without events,
+                        // so it's answered from state, which says what the position holds
                         w.put(key, codec::encode_balance(balance));
-                        if balance.is_positive() {
-                            w.put(list, vec![1]);
-                        } else {
-                            w.delete(list);
+                        w.put(list, vec![1]);
+                        if balance.is_negative() {
+                            self.answer_from_state(w, d.token_address, report);
                         }
                     }
                 }

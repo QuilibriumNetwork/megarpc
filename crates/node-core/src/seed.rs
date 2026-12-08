@@ -13,7 +13,9 @@
 //! The scan resumes where it stopped (the store's seed cursor). The node must keep every receipt
 //! until it is done: reth's live pruner waits for the execution extension's first finished height,
 //! but a staged sync's prune stage doesn't, so the node is launched without receipt pruning while
-//! a seed is unfinished ([`holds_receipts`]).
+//! a seed is unfinished ([`holds_receipts`]). For the same reason it keeps its state history and
+//! block bodies from the block the index resumes at, which it catches up from by re-executing,
+//! while the index is far behind its chain ([`history_hold`]).
 
 use std::time::Duration;
 
@@ -25,7 +27,9 @@ use eyre::{bail, eyre};
 use megarpc_index::IndexPipeline;
 use megarpc_store::ChainStore;
 use megarpc_types::{ChainId, ExecutedBlock, ExecutedTx, Header, LogEntry};
-use reth_prune_types::PruneSegment;
+use reth_chainspec::EthereumHardforks;
+use reth_node_core::args::PruningArgs;
+use reth_prune_types::{MINIMUM_UNWIND_SAFE_DISTANCE, PruneMode, PruneSegment};
 use reth_storage_api::{BlockHashReader, BlockNumReader, HeaderProvider, PruneCheckpointReader, ReceiptProvider};
 
 use crate::ChainStatus;
@@ -184,6 +188,48 @@ pub fn holds_receipts(store: &ChainStore) -> eyre::Result<bool> {
     Ok(store.hot().sync_state()?.is_none())
 }
 
+/// How many blocks the chain may be past the index's head at launch before a pruned node keeps its
+/// history for the index: half what pruning keeps, so a staged sync while the index catches up
+/// can't prune up to its head.
+pub const HOLD_LAG: u64 = MINIMUM_UNWIND_SAFE_DISTANCE / 2;
+
+/// The block a pruned node must keep its state history and block bodies from, if it must: the
+/// index catches up by re-executing from its head, which needs the head's state and the blocks
+/// after it, and a staged sync's prune stage doesn't wait for the index. While the seed is
+/// unfinished that is the snapshot's block, where indexing resumes; after it, the index's head,
+/// when `lag` says the chain is at least [`HOLD_LAG`] blocks past it.
+pub fn history_hold(
+    store: &ChainStore,
+    plan: &SeedPlan,
+    lag: impl FnOnce(u64) -> eyre::Result<u64>,
+) -> eyre::Result<Option<u64>> {
+    let Some(state) = store.hot().sync_state()? else { return Ok(Some(plan.block)) };
+    Ok((lag(state.last_block)? >= HOLD_LAG).then_some(state.last_block))
+}
+
+/// Keeps `pruning` from pruning state history and block bodies from block `from` on. A segment
+/// that keeps them already (unpruned, or pruned only before an earlier block) is left as it is.
+pub fn hold_history<S: EthereumHardforks>(pruning: &mut PruningArgs, spec: &S, from: u64) {
+    let modes = pruning.prune_config(spec).map(|c| c.segments).unwrap_or_default();
+    let keeps = |mode: Option<PruneMode>| match mode {
+        None => true,
+        Some(PruneMode::Before(n)) => n <= from,
+        Some(_) => false,
+    };
+    if !keeps(modes.account_history) {
+        (pruning.account_history_full, pruning.account_history_distance) = (false, None);
+        pruning.account_history_before = Some(from);
+    }
+    if !keeps(modes.storage_history) {
+        (pruning.storage_history_full, pruning.storage_history_distance) = (false, None);
+        pruning.storage_history_before = Some(from);
+    }
+    if !keeps(modes.bodies_history) {
+        (pruning.bodies_pre_merge, pruning.bodies_distance) = (false, None);
+        pruning.bodies_before = Some(from);
+    }
+}
+
 /// Runs the seed to its end (see the module's docs), resuming where it stopped; does nothing
 /// once the store is indexing.
 pub async fn run<P, R>(
@@ -300,7 +346,9 @@ where
     status.set_head_problem(None);
     tracing::info!(chain = %chain_id, block = plan.block, "{what}: done");
     if plan.apply {
-        tracing::info!(chain = %chain_id, "the receipts the seed read are pruned from the node's next start");
+        tracing::info!(chain = %chain_id,
+            "the receipts the seed read are pruned from the node's next start; the history kept for the index \
+             from its first start after the index has caught up");
     }
     Ok(())
 }
@@ -359,6 +407,70 @@ mod tests {
         let target = PruneMode::Before(0).prune_target_block(26_572_212, PruneSegment::Receipts, PrunePurpose::User);
         assert_eq!(target.unwrap(), None);
     }
+    fn store() -> (tempfile::TempDir, ChainStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ChainStore::open(ChainId::evm(1), dir.path().join("hot"), dir.path().join("cold.db"), 8).unwrap();
+        (dir, store)
+    }
+
+    const PLAN: SeedPlan = SeedPlan { block: 26_579_397, genesis: B256::ZERO, byzantium: 4_370_000, apply: true };
+
+    #[test]
+    fn history_is_held_from_where_the_index_resumes() {
+        let (_dir, store) = store();
+        // the seed unfinished: from the snapshot's block, however recent
+        assert_eq!(history_hold(&store, &PLAN, |_| Ok(0)).unwrap(), Some(PLAN.block));
+
+        let head = PLAN.block + 5;
+        let state = megarpc_types::SyncState {
+            chain_id: ChainId::evm(1),
+            start_block: head,
+            last_block: head,
+            ..Default::default()
+        };
+        store.finish_seed(&state, B256::ZERO).unwrap();
+        assert_eq!(history_hold(&store, &PLAN, |_| Ok(HOLD_LAG - 1)).unwrap(), None, "close behind: pruned as usual");
+        assert_eq!(history_hold(&store, &PLAN, |b| Ok(if b == head { HOLD_LAG } else { 0 })).unwrap(), Some(head));
+    }
+
+    #[test]
+    fn a_held_node_keeps_history_from_the_block_and_the_rest_of_its_pruning() {
+        use reth_prune_types::PrunePurpose;
+
+        let mainnet = &*reth_chainspec::MAINNET;
+        let from = PLAN.block;
+        let modes = |args: &PruningArgs| args.prune_config(mainnet).map(|c| c.segments).unwrap_or_default();
+
+        let mut minimal = PruningArgs { minimal: true, ..Default::default() };
+        let before = modes(&minimal);
+        hold_history(&mut minimal, mainnet, from);
+        let held = modes(&minimal);
+        for mode in [held.account_history, held.storage_history, held.bodies_history] {
+            assert_eq!(mode, Some(PruneMode::Before(from)));
+        }
+        assert_eq!((held.receipts, held.sender_recovery), (before.receipts, before.sender_recovery));
+        // reth prunes nothing from the block on, however far the chain goes
+        for segment in [PruneSegment::AccountHistory, PruneSegment::StorageHistory, PruneSegment::Bodies] {
+            for tip in [from, from + 10_064, from + 1_000_000] {
+                let target = PruneMode::Before(from).prune_target_block(tip, segment, PrunePurpose::User).unwrap();
+                assert!(target.is_none_or(|(last, _)| last < from), "{segment:?} at tip {tip}: {target:?}");
+            }
+        }
+
+        // a full node's bodies are kept from the merge on already
+        let mut full = PruningArgs { full: true, ..Default::default() };
+        let before = modes(&full);
+        hold_history(&mut full, mainnet, from);
+        let held = modes(&full);
+        assert_eq!(held.bodies_history, before.bodies_history);
+        assert_eq!(held.account_history, Some(PruneMode::Before(from)));
+
+        // an archive node prunes nothing
+        let mut archive = PruningArgs::default();
+        hold_history(&mut archive, mainnet, from);
+        assert_eq!(modes(&archive), modes(&PruningArgs::default()));
+    }
+
     #[test]
     fn a_chain_committing_to_its_receipts_checks() {
         let (headers, receipts, genesis) = chain(0);

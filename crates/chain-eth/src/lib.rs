@@ -120,11 +120,20 @@ pub async fn launch_with_spec(
     check_head(exec)?;
     // an empty datadir with a snapshot configured is installed from it first
     let seed = snapshot::bootstrap(exec, &spec).await?;
-    let mut config = launch::node_config(chain, exec, spec)?;
-    if seed.is_some_and(|s| s.apply) && megarpc_node_core::seed::holds_receipts(&store)? {
-        // the seed reads every receipt up to the snapshot's block; `Before(0)` prunes none
-        config.pruning.receipts_before = Some(0);
-        tracing::info!(chain = %chain.chain_id, "keeping every receipt until the seed is done");
+    let mut config = launch::node_config(chain, exec, spec.clone())?;
+    if let Some(plan) = seed.as_ref().filter(|s| s.apply) {
+        use megarpc_node_core::seed;
+        if seed::holds_receipts(&store)? {
+            // the seed reads every receipt up to the snapshot's block; `Before(0)` prunes none
+            config.pruning.receipts_before = Some(0);
+            tracing::info!(chain = %chain.chain_id, "keeping every receipt until the seed is done");
+        }
+        if let Some(from) = seed::history_hold(&store, plan, |head| snapshot::slots_since(&exec.datadir, head))? {
+            seed::hold_history(&mut config.pruning, &*spec, from);
+            tracing::info!(chain = %chain.chain_id, block = from,
+                "keeping the node's history from the index's head until the index catches up; it is pruned from \
+                 the node's first start after that");
+        }
     }
     let family = Arc::new(EthFamily::new(config.chain.clone()));
     let database = launch::open_database(&config)?;

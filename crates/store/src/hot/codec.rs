@@ -1,6 +1,6 @@
 //! Hot store value encodings.
 
-use alloy_primitives::{B256, I256, U256};
+use alloy_primitives::{B256, I256, Sign, U256};
 use megarpc_types::{ChainId, IndexedBlock, SyncState};
 
 use crate::{Result, StoreError};
@@ -36,8 +36,10 @@ pub(crate) fn decode_balance(data: &[u8]) -> Result<I256> {
         return Err(corrupt("balance", format!("{} bytes", data.len())));
     }
     let magnitude = U256::from_be_slice(magnitude);
-    let v = I256::try_from(magnitude).map_err(|e| corrupt("balance", e))?;
-    Ok(if negative { -v } else { v })
+    // the sign goes on before the range check: I256::MIN's magnitude, 2^255, has no positive I256
+    let sign = if negative { Sign::Negative } else { Sign::Positive };
+    I256::checked_from_sign_and_abs(sign, magnitude)
+        .ok_or_else(|| corrupt("balance", format!("{sign:?} magnitude {magnitude:#x} is out of range")))
 }
 
 /// Sync state: lastBlock(8) ‖ lastHash(32) ‖ lastUpdate(8) ‖ startBlock(8) ‖
@@ -148,9 +150,24 @@ mod tests {
             -big,
             I256::MAX,
             I256::MIN + I256::ONE,
+            I256::MIN,
         ] {
             assert_eq!(decode_balance(&encode_balance(v)).unwrap(), v, "{v}");
         }
+    }
+
+    #[test]
+    fn a_balance_of_minus_two_to_the_255_reads_back() {
+        // a Transfer of 2^255 is I256::MIN as a delta, and so is the sender's balance after it
+        let sent = I256::ZERO.wrapping_sub(I256::from_raw(U256::from(1) << 255usize));
+        assert_eq!(sent, I256::MIN);
+        let stored = encode_balance(sent);
+        assert_eq!(stored.len(), 33);
+        assert_eq!(decode_balance(&stored).unwrap(), I256::MIN);
+        // a negative magnitude past 2^255 is still corrupt
+        let mut past = stored;
+        past[32] = 1;
+        assert!(decode_balance(&past).is_err());
     }
 
     #[test]

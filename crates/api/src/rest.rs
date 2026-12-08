@@ -300,18 +300,22 @@ async fn erc1155_balance(
     State(svc): Svc,
     Path((chain, token, id, owner)): Path<(String, String, String, String)>,
 ) -> Response {
-    reply((|| {
-        let (chain, token, token_id) = (encode::chain_id(&chain)?, encode::address(&token)?, encode::token_id(&id)?);
-        let owner = encode::address(&owner)?;
-        let balance = svc.erc1155_balance(chain, owner, token, token_id)?;
-        Ok(json!({
-            "chain_id": chain,
-            "owner": addr(&owner),
-            "token_address": addr(&token),
-            "token_id": id,
-            "balance": dec(&balance),
-        }))
-    })())
+    reply(
+        async {
+            let (chain, token, token_id) =
+                (encode::chain_id(&chain)?, encode::address(&token)?, encode::token_id(&id)?);
+            let owner = encode::address(&owner)?;
+            let balance = svc.erc1155_balance(chain, owner, token, token_id).await?;
+            Ok(json!({
+                "chain_id": chain,
+                "owner": addr(&owner),
+                "token_address": addr(&token),
+                "token_id": id,
+                "balance": dec(&balance),
+            }))
+        }
+        .await,
+    )
 }
 
 fn limit(params: &HashMap<String, String>) -> Result<Option<usize>> {

@@ -173,6 +173,9 @@ impl AccountRecord {
 /// Holdings an owner's page lists at most.
 pub const HOLDINGS_PER_PAGE: usize = 16;
 
+/// Pages an owner has at most: page numbers are 16 bits.
+pub const MAX_HOLDINGS_PAGES: usize = u16::MAX as usize;
+
 /// A token standard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum HoldingKind {
@@ -252,13 +255,16 @@ impl HoldingsPage {
         Ok(Self { pages, holdings })
     }
 
-    /// Splits an owner's holdings (sorted) into pages.
+    /// Splits an owner's holdings (sorted) into pages, [`MAX_HOLDINGS_PAGES`] at most: an owner with
+    /// more has the first that many pages' worth listed, where a page number past 16 bits would
+    /// wrap onto page 0, which holds the page count.
     pub fn paginate(mut holdings: Vec<Holding>) -> Vec<Self> {
         holdings.sort();
+        holdings.truncate(MAX_HOLDINGS_PAGES * HOLDINGS_PER_PAGE);
         let pages = holdings.len().div_ceil(HOLDINGS_PER_PAGE).max(1);
-        let pages_u16 = pages.min(usize::from(u16::MAX)) as u16;
+        let pages = u16::try_from(pages).expect("at most MAX_HOLDINGS_PAGES");
         let mut out: Vec<Self> =
-            holdings.chunks(HOLDINGS_PER_PAGE).map(|c| Self { pages: pages_u16, holdings: c.to_vec() }).collect();
+            holdings.chunks(HOLDINGS_PER_PAGE).map(|c| Self { pages, holdings: c.to_vec() }).collect();
         if out.is_empty() {
             out.push(Self { pages: 1, holdings: Vec::new() });
         }
@@ -446,6 +452,23 @@ mod tests {
         sorted.sort();
         assert_eq!(back, sorted);
         assert_eq!(HoldingsPage::paginate(vec![]), vec![HoldingsPage { pages: 1, holdings: vec![] }]);
+    }
+
+    #[test]
+    fn an_owner_past_the_page_numbers_keeps_its_first_pages() {
+        let n = MAX_HOLDINGS_PAGES * HOLDINGS_PER_PAGE + 1;
+        let holdings: Vec<Holding> = (0..n as u32)
+            .map(|i| {
+                let mut token = [0; 20];
+                token[..4].copy_from_slice(&i.to_be_bytes());
+                Holding { kind: HoldingKind::Erc20, token, id: vec![], amount: vec![1], acquired: 0 }
+            })
+            .collect();
+        let pages = HoldingsPage::paginate(holdings);
+        assert_eq!(pages.len(), MAX_HOLDINGS_PAGES);
+        assert!(pages.iter().all(|p| usize::from(p.pages) == MAX_HOLDINGS_PAGES));
+        // the last listed holding is the last of the first pages, in order
+        assert_eq!(pages.last().unwrap().holdings.last().unwrap().token[..4], ((n - 2) as u32).to_be_bytes());
     }
 
     #[test]

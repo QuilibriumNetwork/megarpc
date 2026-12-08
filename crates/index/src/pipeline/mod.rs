@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use alloy_primitives::{Address, B256, I256, U256};
+use alloy_primitives::{Address, B256};
 use megarpc_store::ChainStore;
 use megarpc_types::{BalanceDelta, BlockRef, ChainEvent, ChainId, ContractCaller, ExecutedBlock, IndexedBlock, Provenance, SyncState, TokenType,
 };
@@ -252,36 +252,20 @@ impl IndexPipeline {
 
     /// Applies blocks' token balance changes as a seed: history the node can't replay (a
     /// snapshot's receipts), through block `through`. Tokens are classified and transfers parsed
-    /// as when indexing, but only balances are written: the changes are summed per holding over
-    /// the blocks given (so an NFT that changes hands twice among them lands with its last
-    /// owner), with no history, revert data or sync state. Contracts not yet classified are asked
-    /// at `classify_at`: the state the node has (the snapshot's), not the blocks' own.
+    /// as when indexing, but only balances are written, with no history, revert data or sync
+    /// state: the store sums the changes per holding (see [`ChainStore::seed`]). Contracts not
+    /// yet classified are asked at `classify_at`: the state the node has (the snapshot's), not
+    /// the blocks' own.
     pub async fn seed(&self, blocks: &[ExecutedBlock], through: u64, classify_at: BlockRef) -> Result<HandleReport> {
-        type Key = (Address, Address, Option<U256>, TokenType);
         let mut report = HandleReport::default();
-        let mut sums: BTreeMap<Key, I256> = BTreeMap::new();
+        let mut deltas: Vec<BalanceDelta> = Vec::new();
         for block in blocks {
             let indexed = self.index_block_at(block, classify_at).await?;
             for t in indexed.transfers.iter().filter(|t| t.token_type != TokenType::Native) {
                 report.tokens.insert((t.token_address, t.token_type));
             }
-            for d in indexed.deltas {
-                *sums.entry((d.owner, d.token_address, d.token_id, d.token_type)).or_default() += d.delta;
-            }
+            deltas.extend(indexed.deltas);
         }
-        let deltas: Vec<BalanceDelta> = sums
-            .into_iter()
-            .filter(|(_, delta)| !delta.is_zero())
-            .map(|((owner, token_address, token_id, token_type), delta)| BalanceDelta {
-                chain_id: self.cfg.chain_id,
-                owner,
-                token_address,
-                token_id,
-                token_type,
-                delta,
-                block_number: through,
-            })
-            .collect();
         let applied = self.store.seed(&deltas, through)?;
         report.applied += blocks.len() as u64;
         report.switched_to_state_query.extend(applied.switched_to_state_query);

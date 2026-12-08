@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use alloy_consensus::transaction::Recovered;
-use alloy_consensus::{EthereumTxEnvelope, Signed, TxEip4844, TxLegacy};
+use alloy_consensus::{BlockHeader, EthereumTxEnvelope, Signed, TxEip4844, TxLegacy};
 use alloy_primitives::{Address, B256, Bytes, Signature, TxKind, U256};
 use async_trait::async_trait;
 use evm2::EvmFeatures;
@@ -26,7 +26,8 @@ use crate::status::ChainStatus;
 /// current.
 const MAX_LAG: u64 = 64;
 
-/// The gas a read-only call may use.
+/// The most gas a read-only call may use, below its block's gas limit: a header's limit isn't
+/// always one (Arbitrum's is a 2^50 placeholder).
 const CALL_GAS: u64 = 30_000_000;
 
 /// The transaction a read-only call runs as: a signed Ethereum transaction,
@@ -141,8 +142,8 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Runs a read-only call on `state` in `header`'s block environment, from the zero address with
-/// a 30M gas limit and no gas price, with the account and fee checks `eth_call` skips: what
-/// `eth_call` does for a view function.
+/// the block's gas limit (30M at most) and no gas price, with the account and fee checks
+/// `eth_call` skips: what `eth_call` does for a view function.
 fn run_call<E>(
     evm_config: &E,
     header: &<E::Primitives as NodePrimitives>::BlockHeader,
@@ -172,7 +173,8 @@ where
     }
     // The EVM takes the sender as given and never checks the
     // signature.
-    let tx = TxLegacy { to: TxKind::Call(to), input: data, gas_limit: CALL_GAS, ..Default::default() };
+    let gas_limit = header.gas_limit().min(CALL_GAS);
+    let tx = TxLegacy { to: TxKind::Call(to), input: data, gas_limit, ..Default::default() };
     let tx = CallTx::Legacy(Signed::new_unhashed(tx, Signature::new(U256::ZERO, U256::ZERO, false)));
     let tx = evm_config.tx_env(Recovered::new_unchecked(tx, Address::ZERO));
     let mut evm = evm_config.evm_with_env(StateProviderDatabase::new(state.into_evm_state_provider()), env);
@@ -247,8 +249,8 @@ where
     E: ConfigureEvm + 'static,
     TxEnvFor<E>: FromRecoveredTx<CallTx>,
 {
-    /// Runs the call from the zero address with a 30M gas limit and no gas
-    /// price, against the state after block `at` and in that block's
+    /// Runs the call from the zero address with the block's gas limit (30M
+    /// at most) and no gas price, against the state after block `at` and in that block's
     /// environment, with the account and fee checks `eth_call` skips. That
     /// is what `eth_call` does for a view function.
     async fn call(&self, to: Address, data: Bytes, at: BlockRef) -> Result<CallOutcome, BackendError> {

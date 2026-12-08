@@ -122,6 +122,14 @@ fn token_type_and_block_range_filters_with_totals() {
     let page = s.transfers(ALICE, &q).unwrap();
     assert_eq!(page.total, 6, "total counts every match, not just the page");
     assert_eq!(page.transfers.iter().map(|t| t.block_number).collect::<Vec<_>>(), vec![5, 4]);
+
+    // the largest numbers a caller can send mean what they say
+    let q = TransferQuery { to_block: Some(u64::MAX), ..Default::default() };
+    assert_eq!(s.transfers(ALICE, &q).unwrap().total, 6, "every block is at or below u64::MAX");
+    let q = TransferQuery { from_block: Some(u64::MAX), ..Default::default() };
+    assert_eq!(s.transfers(ALICE, &q).unwrap().total, 0);
+    let q = TransferQuery { offset: u64::MAX, ..Default::default() };
+    assert!(s.transfers(ALICE, &q).unwrap().transfers.is_empty(), "past the last row");
 }
 
 #[test]

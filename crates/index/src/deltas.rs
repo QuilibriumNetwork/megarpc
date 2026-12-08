@@ -19,19 +19,24 @@ pub fn compute_deltas(
 
     if let Some(native) = native {
         for (owner, change) in native {
-            *deltas.entry((*owner, Address::ZERO, None, TokenType::Native)).or_default() += *change;
+            let delta = deltas.entry((*owner, Address::ZERO, None, TokenType::Native)).or_default();
+            *delta = delta.wrapping_add(*change);
         }
     }
     for t in transfers {
         if t.token_type == TokenType::Native && native.is_none() {
             continue;
         }
+        // a Transfer's value is any uint256, so balances are sums mod 2^256: a value of 2^255 or
+        // more is a negative I256, and the sums wrap
         let value = I256::from_raw(t.value);
         if t.debits_sender() {
-            *deltas.entry((t.from, t.token_address, t.token_id, t.token_type)).or_default() -= value;
+            let delta = deltas.entry((t.from, t.token_address, t.token_id, t.token_type)).or_default();
+            *delta = delta.wrapping_sub(value);
         }
         if t.credits_recipient() {
-            *deltas.entry((t.to, t.token_address, t.token_id, t.token_type)).or_default() += value;
+            let delta = deltas.entry((t.to, t.token_address, t.token_id, t.token_type)).or_default();
+            *delta = delta.wrapping_add(value);
         }
     }
 

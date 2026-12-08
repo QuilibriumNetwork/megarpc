@@ -347,7 +347,7 @@ impl Query {
         token_id: String,
     ) -> GqlResult<Erc1155Balance> {
         let (owner, token) = (encode::address(&owner)?, encode::address(&token_address)?);
-        let balance = svc(ctx).erc1155_balance(chain(chain_id)?, owner, token, encode::token_id(&token_id)?)?;
+        let balance = svc(ctx).erc1155_balance(chain(chain_id)?, owner, token, encode::token_id(&token_id)?).await?;
         Ok(Erc1155Balance {
             chain_id,
             owner: addr(&owner),

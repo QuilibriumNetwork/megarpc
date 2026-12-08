@@ -147,6 +147,30 @@ async fn token_metadata() {
 }
 
 #[tokio::test]
+async fn a_token_whose_balance_of_answers_garbage_reads_as_none() {
+    // USDC answered from state, where its contract returns one byte
+    let f = fixture();
+    f.store.hot().set_balance_source(USDC, megarpc_store::BalanceSource::StateQuery).unwrap();
+    let tokens = f.svc.tokens_for_owner(CHAIN, BOB).await.unwrap();
+    assert!(tokens.iter().all(|t| t.token_address != USDC), "{tokens:?}");
+    assert!(tokens.iter().any(|t| t.token_address == ITEMS), "the rest of the holdings stay");
+    assert_eq!(f.svc.erc20_balance(CHAIN, BOB, USDC).await.unwrap(), alloy_primitives::U256::ZERO);
+}
+
+#[tokio::test]
+async fn an_erc1155_answered_from_state_reads_its_balance_of() {
+    use alloy_primitives::U256;
+    let f = fixture();
+    let three = U256::from(3);
+    assert_eq!(f.svc.erc1155_balance(CHAIN, BOB, ITEMS, three).await.unwrap(), U256::from(10), "from the logs");
+    f.store.hot().set_balance_source(ITEMS, megarpc_store::BalanceSource::StateQuery).unwrap();
+    assert_eq!(f.svc.erc1155_balance(CHAIN, BOB, ITEMS, three).await.unwrap(), U256::from(12), "from state");
+    let tokens = f.svc.tokens_for_owner(CHAIN, BOB).await.unwrap();
+    let items: Vec<_> = tokens.iter().filter(|t| t.token_address == ITEMS).map(|t| (t.token_id, t.balance)).collect();
+    assert_eq!(items, vec![(Some(three), U256::from(12))]);
+}
+
+#[tokio::test]
 async fn single_balances_and_owners() {
     let (_, body) = get(&format!("/v1/1/token/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/balance/{BOB_HEX}")).await;
     assert_eq!(body["balance"], "300");

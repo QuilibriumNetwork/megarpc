@@ -312,11 +312,11 @@ impl ColdStore {
         }
         if let Some(from) = q.from_block {
             clauses.push("block_number >= ?");
-            args.push(Value::Integer(from as i64));
+            args.push(Value::Integer(sql_int(from)));
         }
         if let Some(to) = q.to_block {
             clauses.push("block_number <= ?");
-            args.push(Value::Integer(to as i64));
+            args.push(Value::Integer(sql_int(to)));
         }
         let filter = clauses.join(" AND ");
 
@@ -329,7 +329,7 @@ impl ColdStore {
 
             let mut page_args = args.clone();
             page_args.push(Value::Integer(i64::from(q.effective_limit())));
-            page_args.push(Value::Integer(q.offset as i64));
+            page_args.push(Value::Integer(sql_int(q.offset)));
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT block_number, tx_index, kind, log_index, sub_index, block_hash, tx_hash, from_address,
                  to_address, token_address, token_id, value, token_type, timestamp, provenance
@@ -490,6 +490,13 @@ fn set_cursor(conn: &Connection, (number, hash): (u64, B256)) -> Result<()> {
 
 fn unix_now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// A caller's number as SQLite's integer: past `i64::MAX` it would wrap negative (`to_block` of
+/// `u64::MAX` matching nothing, an offset that large starting from the first row), so it's held
+/// there, which no stored block number or row count reaches.
+fn sql_int(v: u64) -> i64 {
+    i64::try_from(v).unwrap_or(i64::MAX)
 }
 
 fn bad_column(i: usize, what: &str) -> rusqlite::Error {

@@ -856,7 +856,7 @@ pub struct CheckReport {
     pub checked: u64,
     /// Positions whose state differed, set to the state's.
     pub corrected: u64,
-    /// ERC-20s answered from state from now on.
+    /// ERC-20s and ERC-1155s answered from state from now on.
     pub to_state: BTreeSet<Address>,
 }
 
@@ -1029,8 +1029,8 @@ fn signed(v: U256) -> I256 {
 }
 
 /// Compares every token position the store holds with the token's own answer at the first
-/// state, setting each that differs to the state's; an ERC-20 with any difference is answered
-/// from state from then on.
+/// state, setting each that differs to the state's; an ERC-20 or ERC-1155 with any difference is
+/// answered from state from then on.
 pub async fn check_first_state(
     store: &ChainStore,
     caller: &dyn ContractCaller,
@@ -1104,6 +1104,9 @@ pub async fn check_first_state(
             if balance != signed(state) {
                 hot.correct_erc1155(owner, token, id, state)?;
                 report.corrected += 1;
+                if report.to_state.insert(token) {
+                    hot.set_balance_source(token, BalanceSource::StateQuery)?;
+                }
             }
         }
     }

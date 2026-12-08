@@ -130,7 +130,7 @@ impl BalanceService for GrpcApi {
         let req = req.into_inner();
         let (owner, token) = (encode::address(&req.owner)?, encode::address(&req.token_address)?);
         let id = encode::token_id(&req.token_id)?;
-        let balance = self.svc.erc1155_balance(ChainId::evm(req.chain_id), owner, token, id)?;
+        let balance = self.svc.erc1155_balance(ChainId::evm(req.chain_id), owner, token, id).await?;
         Ok(Response::new(pb::GetErc1155BalanceResponse { balance: dec(&balance) }))
     }
 }

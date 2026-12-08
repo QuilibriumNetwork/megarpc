@@ -42,6 +42,12 @@ sol! {
     function balanceOf(address owner) returns (uint256);
 }
 
+mod erc1155 {
+    alloy_sol_types::sol! {
+        function balanceOf(address owner, uint256 id) returns (uint256);
+    }
+}
+
 /// How often a follower reads the store's change log.
 const POLL: Duration = Duration::from_millis(200);
 /// Blocks whose changed accounts are remembered, for reverts.
@@ -771,11 +777,19 @@ impl ChainTables {
             });
         }
         for p in hot.erc1155_for_owner(owner)? {
+            let mut balance = p.balance;
+            if hot.balance_source(p.token_address)? == BalanceSource::StateQuery {
+                from_state = true;
+                balance = self.balance_of_id(owner, p.token_address, p.token_id).await?;
+                if balance.is_zero() {
+                    continue;
+                }
+            }
             out.push(Holding {
                 kind: HoldingKind::Erc1155,
                 token: p.token_address.0.0,
                 id: trimmed(p.token_id),
-                amount: trimmed(p.balance),
+                amount: trimmed(balance),
                 acquired: 0,
             });
         }
@@ -791,14 +805,25 @@ impl ChainTables {
         Ok((out, from_state))
     }
 
+    /// `balanceOf(owner)` at the indexed head. An answer that isn't a uint256 (no code there, a
+    /// short or garbled return) counts as none, as a revert does, so one token's contract can't
+    /// stop the table from following the chain.
     async fn balance_of(&self, owner: Address, token: Address) -> Result<U256> {
         let data = balanceOfCall { owner }.abi_encode();
-        match self.caller.call(token, data.into(), BlockRef::IndexedHead).await? {
-            CallOutcome::Success(out) => {
-                balanceOfCall::abi_decode_returns(&out).map_err(|e| Error::Failed(format!("balanceOf: {e}")))
-            }
-            CallOutcome::Revert(_) => Ok(U256::ZERO),
-        }
+        Ok(match self.caller.call(token, data.into(), BlockRef::IndexedHead).await? {
+            CallOutcome::Success(out) => balanceOfCall::abi_decode_returns(&out).unwrap_or_default(),
+            CallOutcome::Revert(_) => U256::ZERO,
+        })
+    }
+
+    /// An ERC-1155's `balanceOf(owner, id)` at the indexed head, read as [`Self::balance_of`] reads
+    /// an ERC-20's.
+    async fn balance_of_id(&self, owner: Address, token: Address, id: U256) -> Result<U256> {
+        let data = erc1155::balanceOfCall { owner, id }.abi_encode();
+        Ok(match self.caller.call(token, data.into(), BlockRef::IndexedHead).await? {
+            CallOutcome::Success(out) => erc1155::balanceOfCall::abi_decode_returns(&out).unwrap_or_default(),
+            CallOutcome::Revert(_) => U256::ZERO,
+        })
     }
 
     /// `owner`'s pages as the index has them now (none if it holds nothing), and whether the
@@ -1030,5 +1055,85 @@ async fn wait(shutdown: &mut watch::Receiver<bool>, d: Duration) -> bool {
     tokio::select! {
         () = tokio::time::sleep(d) => *shutdown.borrow(),
         r = shutdown.changed() => r.is_err() || *shutdown.borrow(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloy_primitives::{Bytes, I256, address};
+    use megarpc_types::{BackendError, BalanceDelta, ChainId, IndexedBlock, SyncState, TokenType};
+
+    use super::*;
+
+    const OWNER: Address = address!("0x1111111111111111111111111111111111111111");
+    const ITEMS: Address = address!("0x76BE3b62873462d2142405439777e971754E8E77");
+    const GARBLED: Address = address!("0x000000000000000000000000000000000000dEaD");
+
+    /// Answers an ERC-1155's `balanceOf(owner, id)`: 12 of item #3, none of the rest; anything
+    /// else with one byte, which isn't a uint256.
+    struct Items;
+
+    #[async_trait::async_trait]
+    impl ContractCaller for Items {
+        async fn call(
+            &self,
+            _to: Address,
+            data: Bytes,
+            _at: BlockRef,
+        ) -> std::result::Result<CallOutcome, BackendError> {
+            Ok(match data.get(..4) {
+                Some([0x00, 0xfd, 0xd5, 0x8e]) => {
+                    let held = if U256::from_be_slice(&data[36..68]) == U256::from(3) { 12u64 } else { 0 };
+                    CallOutcome::Success(U256::from(held).to_be_bytes::<32>().to_vec().into())
+                }
+                _ => CallOutcome::Success(Bytes::from_static(&[1])),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn holdings_of_tokens_answered_from_state_are_the_states() {
+        let dir = tempfile::tempdir().unwrap();
+        let chain = ChainId::evm(1);
+        let store = Arc::new(ChainStore::open(chain, dir.path().join("hot"), dir.path().join("cold.db"), 8).unwrap());
+        let position = |token, token_type, id: Option<u64>, amount: i64| BalanceDelta {
+            chain_id: chain,
+            owner: OWNER,
+            token_address: token,
+            token_id: id.map(U256::from),
+            token_type,
+            delta: I256::try_from(amount).unwrap(),
+            block_number: 1,
+        };
+        // by the logs: 10 of item #3, 5 of item #4, 7 of an ERC-20 whose balanceOf answers garbage
+        let deltas = vec![
+            position(ITEMS, TokenType::Erc1155, Some(3), 10),
+            position(ITEMS, TokenType::Erc1155, Some(4), 5),
+            position(GARBLED, TokenType::Erc20, None, 7),
+        ];
+        let block = IndexedBlock { chain_id: chain, number: 1, deltas, ..Default::default() };
+        let state = SyncState { chain_id: chain, last_block: 1, ..Default::default() };
+        store.apply(std::slice::from_ref(&block), &state, 0).unwrap();
+        for token in [ITEMS, GARBLED] {
+            store.hot().set_balance_source(token, BalanceSource::StateQuery).unwrap();
+        }
+
+        let keys = crate::keys::ServerKeys::load_or_create(&dir.path().join("keys"), 86_400, 1).unwrap();
+        let settings = TableSettings {
+            accounts: false,
+            holdings: true,
+            max_bins_log2: 5,
+            stash_bytes: 4096,
+            dir: dir.path().join("tables"),
+            checkpoint_every: CHECKPOINT_EVERY,
+        };
+        let tables = ChainTables::new(1, settings, store, None, Arc::new(Items), keys.signer.clone());
+        let (holdings, from_state) = tables.holdings_of(OWNER).await.unwrap();
+        assert!(from_state);
+        // item #3 as the state has it; item #4 (none) and the garbled ERC-20 left out
+        assert_eq!(
+            holdings,
+            vec![Holding { kind: HoldingKind::Erc1155, token: ITEMS.0.0, id: vec![3], amount: vec![12], acquired: 0 }]
+        );
     }
 }

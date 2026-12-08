@@ -105,6 +105,57 @@ fn erc1155_balances_accumulate_and_list() {
 }
 
 #[test]
+fn an_erc1155_going_negative_is_answered_from_state_and_stays_listed() {
+    let (_d, s) = store();
+    apply(&s, vec![block(1, vec![delta(OWNER, TokenType::Erc1155, TOKEN, Some(7), 10)])]);
+    // 5 leave an owner the logs never paid
+    let report =
+        s.apply_blocks(&[block(2, vec![delta(OTHER, TokenType::Erc1155, TOKEN, Some(7), -5)])], &state(2), 0).unwrap();
+    assert!(report.switched_to_state_query.contains(&TOKEN));
+    assert_eq!(s.balance_source(TOKEN).unwrap(), BalanceSource::StateQuery);
+    assert_eq!(s.erc1155_balance(OTHER, TOKEN, U256::from(7)).unwrap(), U256::ZERO, "a negative total reads as zero");
+    // listed, for the state to say what it holds
+    let listed = s.erc1155_for_owner(OTHER).unwrap();
+    assert_eq!(
+        listed.iter().map(|p| (p.token_address, p.token_id, p.balance)).collect::<Vec<_>>(),
+        vec![(TOKEN, U256::from(7), U256::ZERO)]
+    );
+    assert_eq!(s.erc1155_for_owner(OWNER).unwrap()[0].balance, U256::from(10));
+
+    // reverted, the position goes; the token stays answered from state
+    s.revert_blocks(&[2], &state(1)).unwrap();
+    assert!(s.erc1155_for_owner(OTHER).unwrap().is_empty());
+    assert_eq!(s.balance_source(TOKEN).unwrap(), BalanceSource::StateQuery);
+}
+
+#[test]
+fn a_seed_answers_from_state_a_token_that_dips_and_recovers_within_it() {
+    let (_d, s) = store();
+    let at = |n: u64, d: BalanceDelta| BalanceDelta { block_number: n, ..d };
+    let deltas = vec![
+        // TOKEN: below zero after block 1, back to zero after block 2
+        at(1, delta(OWNER, TokenType::Erc20, TOKEN, None, -5)),
+        at(2, delta(OWNER, TokenType::Erc20, TOKEN, None, 5)),
+        // TOKEN2's position: paid before it's spent, never below zero
+        at(1, delta(OWNER, TokenType::Erc1155, TOKEN2, Some(1), 5)),
+        at(2, delta(OWNER, TokenType::Erc1155, TOKEN2, Some(1), -5)),
+    ];
+    let report = s.seed(&deltas, 2).unwrap();
+    assert_eq!(report.switched_to_state_query.into_iter().collect::<Vec<_>>(), vec![TOKEN]);
+    assert_eq!(s.balance_source(TOKEN).unwrap(), BalanceSource::StateQuery);
+    assert_eq!(s.balance_source(TOKEN2).unwrap(), BalanceSource::Logs);
+    assert_eq!(s.get(&super::keys::erc20_balance(CHAIN, OWNER, TOKEN)).unwrap(), None, "the sum is zero");
+
+    // an ERC-1155 that dips does too, from the balance before the seed's blocks
+    let deltas = vec![
+        at(3, delta(OWNER, TokenType::Erc1155, TOKEN2, Some(1), -2)),
+        at(4, delta(OWNER, TokenType::Erc1155, TOKEN2, Some(1), 2)),
+    ];
+    s.seed(&deltas, 4).unwrap();
+    assert_eq!(s.balance_source(TOKEN2).unwrap(), BalanceSource::StateQuery);
+}
+
+#[test]
 fn tokens_for_owner_lists_positive_erc20s() {
     let (_d, s) = store();
     apply(
@@ -176,6 +227,26 @@ fn revert_restores_a_negative_erc20_exactly() {
     assert_eq!(s.block_hash(1).unwrap(), None);
     assert_eq!(s.block_hash(2).unwrap(), None);
     assert_eq!(s.sync_state().unwrap(), Some(state(0)));
+}
+
+#[test]
+fn a_transfer_of_two_to_the_255_applies_and_reverts() {
+    let (_d, s) = store();
+    // a Transfer's value is any uint256: 2^255 is I256::MIN as a delta, for both sides
+    let half = I256::from_raw(U256::from(1) << 255usize);
+    let moved = |owner, d| BalanceDelta { delta: d, ..delta(owner, TokenType::Erc20, TOKEN, None, 0) };
+    apply(&s, vec![block(1, vec![moved(OWNER, half.wrapping_neg()), moved(OTHER, half)])]);
+    assert_eq!(s.get(&super::keys::erc20_balance(CHAIN, OWNER, TOKEN)).unwrap().map(|v| v.len()), Some(33));
+
+    // the next block reads both back; the balances are sums mod 2^256
+    let back = vec![delta(OWNER, TokenType::Erc20, TOKEN, None, 1), delta(OTHER, TokenType::Erc20, TOKEN, None, -1)];
+    apply(&s, vec![block(2, back)]);
+    assert_eq!(s.erc20_balance(OWNER, TOKEN).unwrap(), U256::ZERO, "a negative total reads as zero");
+    assert_eq!(s.erc20_balance(OTHER, TOKEN).unwrap(), I256::MAX.into_raw(), "2^255 - 1");
+
+    s.revert_blocks(&[2, 1], &state(0)).unwrap();
+    assert_eq!(s.get(&super::keys::erc20_balance(CHAIN, OWNER, TOKEN)).unwrap(), None, "fully reverted");
+    assert_eq!(s.get(&super::keys::erc20_balance(CHAIN, OTHER, TOKEN)).unwrap(), None, "fully reverted");
 }
 
 #[test]
@@ -286,8 +357,98 @@ fn per_key(deltas: Vec<BalanceDelta>) -> Vec<BalanceDelta> {
     merged
 }
 
+/// Every balance, signed total and listing the arbitrary deltas can touch, and where each token is
+/// answered from.
+fn fungible_view(s: &HotStore) -> Vec<String> {
+    let mut out = Vec::new();
+    for owner in [OWNER, OTHER, THIRD] {
+        for token in [TOKEN, TOKEN2] {
+            out.push(format!("erc20 {owner} {token} {}", s.erc20_balance(owner, token).unwrap()));
+            for id in 0..3 {
+                out.push(format!(
+                    "erc1155 {owner} {token} {id} {}",
+                    s.erc1155_balance(owner, token, U256::from(id)).unwrap()
+                ));
+            }
+        }
+        out.push(format!("native {owner} {}", s.native_balance(owner).unwrap()));
+        out.push(format!(
+            "listed {owner} {:?} {:?}",
+            s.tokens_for_owner(owner).unwrap(),
+            s.erc1155_for_owner(owner).unwrap()
+        ));
+    }
+    for token in [TOKEN, TOKEN2] {
+        out.push(format!("source {token} {:?}", s.balance_source(token).unwrap()));
+    }
+    out.push(format!("{:?} {:?}", s.erc20_page(None, 1_000).unwrap(), s.erc1155_page(None, 1_000).unwrap()));
+    out
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// A seed answers from state exactly the tokens applying its blocks one by one does: one
+    /// holding per token, so whether a token switches is up to whether its holding dips.
+    #[test]
+    fn a_seed_answers_from_state_the_tokens_its_blocks_one_by_one_do(
+        base in prop::collection::vec(0i64..50, 4),
+        steps in prop::collection::vec(prop::collection::vec(-50i64..50, 4), 1..6),
+        kind in prop::sample::select(vec![TokenType::Erc20, TokenType::Erc1155]),
+    ) {
+        let tokens: Vec<Address> = (0..4u8).map(|i| Address::with_last_byte(0xd0 + i)).collect();
+        let id = (kind == TokenType::Erc1155).then_some(0);
+        let at = |number: u64, amounts: &[i64]| {
+            block(number, tokens.iter().zip(amounts).filter(|(_, a)| **a != 0).map(|(t, a)| delta(OWNER, kind, *t, id, *a)).collect())
+        };
+        let base = at(1, &base);
+        let blocks: Vec<_> = steps.iter().enumerate().map(|(i, amounts)| at(i as u64 + 2, amounts)).collect();
+        let last = blocks.last().unwrap().number;
+
+        let (_d1, applied) = store();
+        for b in std::iter::once(&base).chain(&blocks) {
+            applied.apply_blocks(std::slice::from_ref(b), &state(b.number), 0).unwrap();
+        }
+        let (_d2, seeded) = store();
+        seeded.seed(&base.deltas, 1).unwrap();
+        seeded.seed(&blocks.iter().flat_map(|b| b.deltas.clone()).collect::<Vec<_>>(), last).unwrap();
+
+        for token in &tokens {
+            prop_assert_eq!(seeded.balance_source(*token).unwrap(), applied.balance_source(*token).unwrap(), "{}", token);
+        }
+        prop_assert_eq!(seeded.erc20_page(None, 100).unwrap(), applied.erc20_page(None, 100).unwrap());
+        prop_assert_eq!(seeded.erc1155_page(None, 100).unwrap(), applied.erc1155_page(None, 100).unwrap());
+    }
+
+    /// A seed of blocks' changes ends where applying the blocks one by one does: the same
+    /// balances and listings, and the same tokens answered from state.
+    #[test]
+    fn a_seed_ends_where_its_blocks_applied_one_by_one_do(
+        base in prop::collection::vec(arb_delta(), 0..12),
+        blocks in prop::collection::vec(prop::collection::vec(arb_delta(), 0..12), 1..6),
+    ) {
+        let fungible = |deltas: Vec<BalanceDelta>| -> Vec<BalanceDelta> {
+            per_key(deltas).into_iter().filter(|d| d.token_type != TokenType::Erc721).collect()
+        };
+        // holdings start non-negative, so which tokens end up answered from state is up to the blocks
+        let base = block(1, fungible(base).into_iter().map(|d| BalanceDelta { delta: d.delta.abs(), ..d }).collect());
+        let blocks: Vec<_> =
+            blocks.into_iter().enumerate().map(|(i, deltas)| block(i as u64 + 2, fungible(deltas))).collect();
+        let last = blocks.last().unwrap().number;
+
+        let (_d1, applied) = store();
+        applied.apply_blocks(&[base.clone()], &state(1), 0).unwrap();
+        for b in &blocks {
+            applied.apply_blocks(std::slice::from_ref(b), &state(b.number), 0).unwrap();
+        }
+
+        let (_d2, seeded) = store();
+        seeded.seed(&base.deltas, 1).unwrap();
+        let in_order: Vec<BalanceDelta> = blocks.iter().flat_map(|b| b.deltas.clone()).collect();
+        seeded.seed(&in_order, last).unwrap();
+
+        prop_assert_eq!(fungible_view(&seeded), fungible_view(&applied));
+    }
 
     /// Applying blocks and reverting them leaves every fungible balance as it was.
     #[test]

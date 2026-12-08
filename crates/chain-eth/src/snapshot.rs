@@ -146,6 +146,20 @@ pub fn verify_state_root(datadir: &Path, block: u64) -> eyre::Result<B256> {
     Ok(root)
 }
 
+/// Slots since block `block`, by its timestamp: at least as many as the blocks the chain has made
+/// since; [`u64::MAX`] if the node has no header for it.
+pub fn slots_since(datadir: &Path, block: u64) -> eyre::Result<u64> {
+    use reth_ethereum::EthPrimitives;
+    use reth_ethereum::provider::HeaderProvider;
+    use reth_ethereum::provider::providers::StaticFileProvider;
+
+    const SLOT_SECONDS: u64 = 12;
+    let headers = StaticFileProvider::<EthPrimitives>::read_only(datadir.join("static_files"))?;
+    let Some(header) = headers.header_by_number(block)? else { return Ok(u64::MAX) };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+    Ok(now.saturating_sub(header.timestamp) / SLOT_SECONDS)
+}
+
 /// What [`bootstrap`] does with a datadir that has no marker.
 #[derive(Debug, PartialEq, Eq)]
 enum Install {

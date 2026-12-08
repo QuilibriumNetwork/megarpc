@@ -19,6 +19,12 @@ sol! {
     function balanceOf(address owner) returns (uint256);
 }
 
+mod erc1155 {
+    alloy_sol_types::sol! {
+        function balanceOf(address owner, uint256 id) returns (uint256);
+    }
+}
+
 /// Where a chain's indexed data lives.
 #[derive(Clone)]
 pub enum ChainData {
@@ -193,8 +199,15 @@ impl QueryService {
         Ok(self.chain(chain_id)?.evm()?.hot().erc721_owner(token, id)?.unwrap_or(Address::ZERO))
     }
 
-    pub fn erc1155_balance(&self, chain_id: ChainId, owner: Address, token: Address, id: U256) -> Result<U256> {
-        Ok(self.chain(chain_id)?.evm()?.hot().erc1155_balance(owner, token, id)?)
+    /// An ERC-1155 balance: from the index, or from state for tokens that change balances without
+    /// events.
+    pub async fn erc1155_balance(&self, chain_id: ChainId, owner: Address, token: Address, id: U256) -> Result<U256> {
+        let chain = self.chain(chain_id)?;
+        let store = chain.evm()?;
+        match store.hot().balance_source(token)? {
+            BalanceSource::Logs => Ok(store.hot().erc1155_balance(owner, token, id)?),
+            BalanceSource::StateQuery => balance_of_id(chain, owner, token, id).await,
+        }
     }
 
     /// ERC-20 holdings and ERC-1155 positions.
@@ -211,14 +224,22 @@ impl QueryService {
             }
             tokens.push(t);
         }
-        tokens.extend(hot.erc1155_for_owner(owner)?.into_iter().map(|p| TokenBalance {
-            chain_id,
-            owner,
-            token_address: p.token_address,
-            token_type: TokenType::Erc1155,
-            balance: p.balance,
-            token_id: Some(p.token_id),
-        }));
+        for mut p in hot.erc1155_for_owner(owner)? {
+            if hot.balance_source(p.token_address)? == BalanceSource::StateQuery {
+                p.balance = balance_of_id(chain, owner, p.token_address, p.token_id).await?;
+                if p.balance.is_zero() {
+                    continue;
+                }
+            }
+            tokens.push(TokenBalance {
+                chain_id,
+                owner,
+                token_address: p.token_address,
+                token_type: TokenType::Erc1155,
+                balance: p.balance,
+                token_id: Some(p.token_id),
+            });
+        }
         Ok(tokens)
     }
 
@@ -288,7 +309,7 @@ impl QueryService {
             AssetId::Native => return self.native_balance(chain_id, owner, BlockRef::IndexedHead).await,
             AssetId::Erc20(token) => self.erc20_balance(chain_id, owner, *token).await?,
             AssetId::Erc721 { contract, id } => U256::from(self.erc721_owner(chain_id, *contract, *id)? == owner),
-            AssetId::Erc1155 { contract, id } => self.erc1155_balance(chain_id, owner, *contract, *id)?,
+            AssetId::Erc1155 { contract, id } => self.erc1155_balance(chain_id, owner, *contract, *id).await?,
             other => return Err(not_on_chain(chain_id, other)),
         };
         Ok(BalanceAt { balance, block_number: head()? })
@@ -432,12 +453,23 @@ fn not_on_chain(chain_id: ChainId, asset: &AssetId) -> ApiError {
     ApiError::InvalidArgument(format!("chain {chain_id} has no {} assets", asset.kind()))
 }
 
-/// `balanceOf(owner)` against the chain's state at the indexed head.
+/// `balanceOf(owner)` against the chain's state at the indexed head. An answer that isn't a
+/// uint256 (no code there, a short or garbled return) counts as none, as a revert does, so one
+/// token's contract can't fail its holders' lookups.
 async fn balance_of(chain: &ChainEntry, owner: Address, token: Address) -> Result<U256> {
     let data = Bytes::from(balanceOfCall { owner }.abi_encode());
-    match chain.backend.call(token, data, BlockRef::IndexedHead).await? {
-        CallOutcome::Success(out) => balanceOfCall::abi_decode_returns(&out)
-            .map_err(|e| ApiError::Internal(format!("decoding balanceOf from {token}: {e}"))),
-        CallOutcome::Revert(_) => Ok(U256::ZERO),
-    }
+    Ok(match chain.backend.call(token, data, BlockRef::IndexedHead).await? {
+        CallOutcome::Success(out) => balanceOfCall::abi_decode_returns(&out).unwrap_or_default(),
+        CallOutcome::Revert(_) => U256::ZERO,
+    })
+}
+
+/// An ERC-1155's `balanceOf(owner, id)` against the chain's state at the indexed head, read as
+/// [`balance_of`] reads an ERC-20's.
+async fn balance_of_id(chain: &ChainEntry, owner: Address, token: Address, id: U256) -> Result<U256> {
+    let data = Bytes::from(erc1155::balanceOfCall { owner, id }.abi_encode());
+    Ok(match chain.backend.call(token, data, BlockRef::IndexedHead).await? {
+        CallOutcome::Success(out) => erc1155::balanceOfCall::abi_decode_returns(&out).unwrap_or_default(),
+        CallOutcome::Revert(_) => U256::ZERO,
+    })
 }

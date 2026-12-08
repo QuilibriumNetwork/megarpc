@@ -114,8 +114,8 @@ impl ChainStore {
         self.hot.seed_cursor()
     }
 
-    /// Applies balance changes from history the node can't replay, through block `through`
-    /// (see [`HotStore::seed`]).
+    /// Applies balance changes from history the node can't replay, through block `through`:
+    /// blocks' changes in block order (see [`HotStore::seed`]).
     pub fn seed(&self, deltas: &[megarpc_types::BalanceDelta], through: u64) -> Result<ApplyReport> {
         let _writing = self.writing.lock();
         self.hot.seed(deltas, through)

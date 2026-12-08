@@ -42,6 +42,12 @@ impl ContractCaller for FakeBackend {
             let balance = if owner == ALICE { U256::from(101) } else { U256::ZERO };
             return Ok(CallOutcome::Success(Bytes::from(balance.to_be_bytes::<32>().to_vec())));
         }
+        // balanceOf(owner, id) on the ERC-1155: Bob holds 12 of item #3 by its state
+        if to == ITEMS && data.len() == 68 && data[..4] == [0x00, 0xfd, 0xd5, 0x8e] {
+            let owner = Address::from_slice(&data[16..36]);
+            let balance = if owner == BOB && U256::from_be_slice(&data[36..68]) == U256::from(3) { 12u64 } else { 0 };
+            return Ok(CallOutcome::Success(Bytes::from(U256::from(balance).to_be_bytes::<32>().to_vec())));
+        }
         Ok(CallOutcome::Success(Bytes::from_static(&[0x2a])))
     }
 }
