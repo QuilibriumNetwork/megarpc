@@ -121,7 +121,9 @@ impl PrivateClient {
         let chain_id = get("chainId").as_f64().ok_or_else(|| JsValue::from_str("config.chainId is required"))? as u64;
         let key = get("verifyingKey");
         if !key.is_instance_of::<Uint8Array>() {
-            return Err(JsValue::from_str("config.verifyingKey must be a Uint8Array (megarpc's pinned ML-DSA-65 key)"));
+            return Err(JsValue::from_str(
+                "config.verifyingKey must be a Uint8Array (megarpc's pinned Falcon-512 key)",
+            ));
         }
         let mut cfg = ClientConfig::new(chain_id, Uint8Array::new(&key).to_vec());
         cfg.allow_direct = get("allowDirect").as_bool().unwrap_or(false);

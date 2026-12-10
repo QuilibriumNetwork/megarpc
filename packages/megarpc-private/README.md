@@ -16,10 +16,10 @@ megarpc can't tell who asks or which requests come from the same wallet. `direct
 nothing; the provider refuses to use it unless `allowDirect` is set (local testing).
 
 What megarpc can still learn, and under which assumptions: `docs/plans/private-queries.md` §2.
-Everything here is post-quantum: ML-KEM-768, ML-DSA-65, lattice PIR and hash-based tokens.
+Everything here is post-quantum: sntrup761, Falcon-512, lattice PIR and hash-based tokens.
 
 Every private answer is checked against the table root megarpc signs for its block (pinned
-ML-DSA-65 key) before it is used; a failed check is reported as an error, never retried.
+Falcon-512 key) before it is used; a failed check is reported as an error, never retried.
 
 ## Use
 

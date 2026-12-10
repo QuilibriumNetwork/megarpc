@@ -708,7 +708,7 @@ async fn start_private(
     tracing::info!(
         %addr,
         verifying_key = %key_path.display(),
-        "private query endpoint listening; clients pin the ML-DSA-65 key in verifying.key"
+        "private query endpoint listening; clients pin the Falcon-512 key in verifying.key"
     );
     Ok(Some(task))
 }

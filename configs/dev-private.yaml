@@ -3,7 +3,7 @@
 #
 #   cargo run -p megarpc -- -config configs/dev-private.yaml
 #
-# The endpoint writes the ML-DSA-65 key clients pin to ./data/dev-private/private/verifying.key.
+# The endpoint writes the Falcon-512 key clients pin to ./data/dev-private/private/verifying.key.
 # Tokens are issued under the API key below; issuance epochs close every 2 seconds here (minutes
 # in production) so a client can prove its tokens right away. The packages/megarpc-private
 # examples and smoke test run against this.

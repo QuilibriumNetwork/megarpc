@@ -8,7 +8,7 @@ use crate::tables::{Key, TableKind, bin_of, bucket_of};
 use crate::{Error, Result};
 
 /// The private endpoint's protocol version.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 /// Bytes per upload chunk of a registered query (the last chunk is zero-padded).
 pub const UPLOAD_CHUNK: usize = 256 * 1024;
 /// A pseudonym: random, chosen by the client per registration.
@@ -18,7 +18,7 @@ pub type Pseudonym = [u8; 32];
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerInfo {
     pub protocol: u16,
-    /// The ML-KEM-768 key requests are sealed to.
+    /// The sntrup761 key requests are sealed to.
     pub kem_key: Vec<u8>,
     /// Unix seconds: fetch this again by then (the key rotates; the old one is still accepted
     /// for one more period).

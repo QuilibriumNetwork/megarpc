@@ -534,6 +534,73 @@ fn positions_page_in_key_order_and_corrections_replace_them() {
 }
 
 #[test]
+fn a_token_answered_from_state_is_reported_once() {
+    let (_d, s) = store();
+    let seq = s.change_seq();
+    const NONE: Vec<Address> = Vec::new();
+    let switched = |s: &HotStore, b: IndexedBlock| {
+        let n = b.number;
+        s.apply_blocks(&[b], &state(n), 0).unwrap().switched_to_state_query.into_iter().collect::<Vec<_>>()
+    };
+    // 100 leaves an owner the index never saw receive it: the token switches
+    assert_eq!(switched(&s, block(1, vec![delta(OWNER, TokenType::Erc20, TOKEN, None, -100)])), vec![TOKEN]);
+    // its running totals stay negative, or go negative, as it goes on moving: nothing switches
+    assert_eq!(switched(&s, block(2, vec![delta(OWNER, TokenType::Erc20, TOKEN, None, 30)])), NONE);
+    assert_eq!(switched(&s, block(3, vec![delta(OTHER, TokenType::Erc20, TOKEN, None, -1)])), NONE);
+    // the same for an ERC-1155's positions
+    assert_eq!(switched(&s, block(4, vec![delta(OWNER, TokenType::Erc1155, TOKEN2, Some(7), -5)])), vec![TOKEN2]);
+    assert_eq!(switched(&s, block(5, vec![delta(OWNER, TokenType::Erc1155, TOKEN2, Some(7), -5)])), NONE);
+    assert_eq!(switched(&s, block(6, vec![delta(OTHER, TokenType::Erc1155, TOKEN2, Some(7), -1)])), NONE);
+
+    // so followers are told to read a token's holders again only when it switches
+    let (events, _) = s.changes_since(seq, usize::MAX).unwrap().unwrap();
+    let switches: Vec<(u64, Vec<Address>)> = events
+        .windows(2)
+        .filter_map(|w| match w {
+            [StoreEvent::Applied { number, .. }, StoreEvent::Switched { tokens }] => Some((*number, tokens.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(switches, vec![(1, vec![TOKEN]), (4, vec![TOKEN2])], "{events:?}");
+    assert_eq!(events.iter().filter(|e| matches!(e, StoreEvent::Switched { .. })).count(), 2);
+    assert!(!events.contains(&StoreEvent::Reset));
+}
+
+#[test]
+fn a_switched_tokens_holders_are_found() {
+    let (_d, s) = store();
+    apply(
+        &s,
+        vec![block(
+            1,
+            vec![
+                delta(OWNER, TokenType::Erc20, TOKEN, None, 5),
+                delta(OTHER, TokenType::Erc20, TOKEN2, None, 5),
+                delta(THIRD, TokenType::Erc1155, TOKEN2, Some(9), 1),
+                // an NFT isn't a balance a state read answers
+                delta(THIRD, TokenType::Erc721, TOKEN, Some(1), 1),
+            ],
+        )],
+    );
+    let holders = |tokens: &[Address]| s.holders_of(&tokens.iter().copied().collect()).unwrap();
+    assert_eq!(holders(&[TOKEN]), [OWNER].into());
+    assert_eq!(holders(&[TOKEN2]), [OTHER, THIRD].into());
+    assert_eq!(holders(&[TOKEN, TOKEN2]), [OWNER, OTHER, THIRD].into());
+    assert!(holders(&[]).is_empty());
+
+    // setting a token's source tells followers once, and only when it changes
+    let seq = s.change_seq();
+    s.set_balance_source(TOKEN, BalanceSource::StateQuery).unwrap();
+    s.set_balance_source(TOKEN, BalanceSource::StateQuery).unwrap();
+    s.set_balance_source(TOKEN, BalanceSource::Logs).unwrap();
+    let (events, _) = s.changes_since(seq, usize::MAX).unwrap().unwrap();
+    assert_eq!(
+        events,
+        vec![StoreEvent::Switched { tokens: vec![TOKEN] }, StoreEvent::Switched { tokens: vec![TOKEN] }]
+    );
+}
+
+#[test]
 fn followers_see_every_holdings_change_in_order() {
     let (_dir, store) = store();
     let seq = store.change_seq();

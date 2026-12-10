@@ -6,7 +6,7 @@ megarpc's private queries inside an Android app, with no local server: the Rust 
 - **Balances, nonces and token holdings** are read by PIR: megarpc answers without learning
   which address was asked about, only a bucket of them.
 - **Everything else** goes to megarpc in the clear, each request with an anonymous token.
-- Every private answer is checked against the table root megarpc signs (a pinned ML-DSA-65 key)
+- Every private answer is checked against the table root megarpc signs (a pinned Falcon-512 key)
   before it is used.
 
 All of this assumes the transport is an anonymous network, so megarpc can't tell who asks.

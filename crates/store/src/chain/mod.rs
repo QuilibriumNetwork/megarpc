@@ -68,6 +68,12 @@ impl ChainStore {
         &self.hot
     }
 
+    /// Keeps only the newest `capacity` change-log events from the next commit on (for tests).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_log_capacity(&mut self, capacity: u64) {
+        self.hot.set_log_capacity(capacity);
+    }
+
     pub fn cold(&self) -> &ColdStore {
         &self.cold
     }

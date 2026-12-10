@@ -1,8 +1,11 @@
 //! The private tables across restarts: opened as they were and caught up from the store's change
 //! log (never built again when they can catch up), across a reorg made while down; a build cut
-//! short resumes where it stopped; a failed update is retried, not rebuilt.
+//! short resumes where it stopped; a failed update is retried, not rebuilt. A build that outlasts
+//! the change log still catches up, and a token switching to state reads has its holders read
+//! again rather than the table built again.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use alloy_primitives::{Address, B256, Bytes, I256, U256};
@@ -12,7 +15,7 @@ use megarpc_private::testing::FakeNode;
 use megarpc_private::{ChainTables, ServerKeys, TableSettings};
 use megarpc_private_client::proto::signed::Signer;
 use megarpc_private_client::proto::tables::{AccountRecord, HoldingsPage, TableKind, account_key, holdings_key};
-use megarpc_store::ChainStore;
+use megarpc_store::{BalanceSource, ChainStore};
 use megarpc_types::{
     AccountSource, BackendError, BalanceDelta, BlockRef, CallOutcome, ChainId, ContractCaller, IndexedBlock, SyncState,
     TokenType,
@@ -30,20 +33,60 @@ impl ContractCaller for NoCalls {
     }
 }
 
+/// Answers `balanceOf` with `balance` once `open` is; counts the calls that waited for it.
+struct Gated {
+    open: watch::Receiver<bool>,
+    waited: AtomicUsize,
+    balance: u64,
+}
+
+impl Gated {
+    fn new(open: watch::Receiver<bool>, balance: u64) -> Arc<Self> {
+        Arc::new(Self { open, waited: AtomicUsize::new(0), balance })
+    }
+}
+
+#[async_trait]
+impl ContractCaller for Gated {
+    async fn call(&self, _to: Address, _data: Bytes, _at: BlockRef) -> Result<CallOutcome, BackendError> {
+        let mut open = self.open.clone();
+        if !*open.borrow() {
+            self.waited.fetch_add(1, Ordering::SeqCst);
+            let _ = open.wait_for(|open| *open).await;
+        }
+        Ok(CallOutcome::Success(U256::from(self.balance).to_be_bytes::<32>().to_vec().into()))
+    }
+}
+
 /// A store and a node that outlive the runs of megarpc over them.
 struct World {
     dir: tempfile::TempDir,
     store: Arc<ChainStore>,
     node: Arc<FakeNode>,
     signer: Arc<Signer>,
+    caller: Arc<dyn ContractCaller>,
 }
 
 fn world() -> World {
+    world_with_log(None)
+}
+
+/// A world whose store keeps only the newest `capacity` change-log events.
+fn world_with_log(capacity: Option<u64>) -> World {
     let dir = tempfile::tempdir().unwrap();
-    let store =
-        Arc::new(ChainStore::open(ChainId::evm(CHAIN), dir.path().join("hot"), dir.path().join("cold.db"), 8).unwrap());
+    let mut store =
+        ChainStore::open(ChainId::evm(CHAIN), dir.path().join("hot"), dir.path().join("cold.db"), 8).unwrap();
+    if let Some(capacity) = capacity {
+        store.set_log_capacity(capacity);
+    }
     let keys = ServerKeys::load_or_create(&dir.path().join("keys"), 86_400, 1).unwrap();
-    World { store, node: Arc::new(FakeNode::default()), signer: keys.signer, dir }
+    World {
+        store: Arc::new(store),
+        node: Arc::new(FakeNode::default()),
+        signer: keys.signer,
+        caller: Arc::new(NoCalls),
+        dir,
+    }
 }
 
 fn hash(number: u64, fork: u8) -> B256 {
@@ -120,7 +163,7 @@ fn run_with(w: &World, checkpoint_every: usize, stop: Arc<watch::Sender<bool>>, 
         },
         w.store.clone(),
         Some(w.node.clone() as Arc<dyn AccountSource>),
-        Arc::new(NoCalls),
+        w.caller.clone(),
         w.signer.clone(),
     ));
     let task = tokio::spawn(tables.clone().run(rx));
@@ -276,5 +319,111 @@ async fn a_failed_update_is_retried_not_rebuilt() {
     assert_eq!(table.epoch, epoch, "retried, not built again");
     assert_eq!(account(&table, people[2]), Some((7, 8)));
     assert_eq!(*w.node.failing_reads.lock().unwrap(), 0);
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_build_outlasting_the_change_log_catches_up() {
+    // the store keeps 4 change-log events; three times as many blocks land while the tables build
+    let (open, gate) = watch::channel(false);
+    let gated = Gated::new(gate, 9);
+    let w = World { caller: gated.clone(), ..world_with_log(Some(4)) };
+    let people: Vec<Address> = (1..=40u8).map(Address::repeat_byte).collect();
+    let (token, rebasing) = (Address::repeat_byte(0xa0), Address::repeat_byte(0xa1));
+    let accounts: Vec<_> = people.iter().map(|p| (*p, 100, 1)).collect();
+    let credits: Vec<_> = people.iter().map(|p| (*p, token, 100)).chain([(people[20], rebasing, 1)]).collect();
+    apply(&w, 1, 0, &accounts, &credits);
+    // read from state: the holdings build waits at people[20] (half way) until the gate opens
+    w.store.hot().set_balance_source(rebasing, BalanceSource::StateQuery).unwrap();
+    // and the accounts build waits half way through its scan
+    let (paused, accounts_paused) = std::sync::mpsc::channel();
+    let (resume, resumed) = std::sync::mpsc::channel::<()>();
+    let mut seen = 0;
+    *w.node.on_visit.lock().unwrap() = Some(Box::new(move || {
+        seen += 1;
+        if seen == 20 {
+            paused.send(()).unwrap();
+            resumed.recv().unwrap();
+        }
+    }));
+
+    let before = w.store.hot().change_seq();
+    let r = run(&w);
+    tokio::task::spawn_blocking(move || accounts_paused.recv().unwrap()).await.unwrap();
+    while gated.waited.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // accounts and holdings change on both sides of where the builds wait, three blocks at a time
+    // (within the log's length) with time between for the builds to read the log
+    for n in 2..=13u64 {
+        let i = n as usize;
+        apply(
+            &w,
+            n,
+            0,
+            &[(people[i], 1_000 + n, 2), (people[39 - i], 2_000 + n, 3)],
+            &[(people[i], token, -(n as i64)), (people[39 - i], token, n as i64)],
+        );
+        if n % 3 == 1 {
+            tokio::time::sleep(Duration::from_millis(2_500)).await;
+        }
+    }
+    assert!(w.store.hot().changes_since(before, 0).unwrap().is_none(), "the log no longer reaches the builds' start");
+    resume.send(()).unwrap();
+    open.send(true).unwrap();
+
+    let h13 = hash(13, 0);
+    let (accounts_table, holdings_table) =
+        (r.at(TableKind::Accounts, 13, h13).await, r.at(TableKind::Holdings, 13, h13).await);
+    for n in 2..=13u64 {
+        let i = n as usize;
+        assert_eq!(account(&accounts_table, people[i]), Some((1_000 + n, 2)), "account {i}");
+        assert_eq!(account(&accounts_table, people[39 - i]), Some((2_000 + n, 3)), "account {}", 39 - i);
+        assert_eq!(holding(&holdings_table, people[i], token), Some(100 - n), "holder {i}");
+        assert_eq!(holding(&holdings_table, people[39 - i], token), Some(100 + n), "holder {}", 39 - i);
+    }
+    assert_eq!(account(&accounts_table, people[0]), Some((100, 1)));
+    assert_eq!(holding(&holdings_table, people[20], rebasing), Some(9), "as the state has it");
+    assert_eq!(w.node.scans.lock().unwrap().len(), 1, "scanned once: not built again");
+
+    // and they follow on
+    let h14 = apply(&w, 14, 0, &[(people[0], 7, 7)], &[(people[0], token, 1)]);
+    let table = r.at(TableKind::Accounts, 14, h14).await;
+    assert_eq!((table.epoch, account(&table, people[0])), (accounts_table.epoch, Some((7, 7))));
+    let table = r.at(TableKind::Holdings, 14, h14).await;
+    assert_eq!((table.epoch, holding(&table, people[0], token)), (holdings_table.epoch, Some(101)));
+    r.stop().await;
+    for kind in ["accounts", "holdings"] {
+        assert!(!w.dir.path().join(format!("tables/build-{kind}")).exists(), "the {kind} build's gone");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_switching_to_state_reads_has_its_holders_read_again() {
+    let (_open, gate) = watch::channel(true);
+    let w = World { caller: Gated::new(gate, 42), ..world() };
+    let people: Vec<Address> = (1..=10u8).map(Address::repeat_byte).collect();
+    let (token, other) = (Address::repeat_byte(0xa0), Address::repeat_byte(0xa2));
+    let h1 = apply(
+        &w,
+        1,
+        0,
+        &[(people[0], 1, 1)],
+        &[(people[0], token, 100), (people[1], token, 50), (people[2], other, 5)],
+    );
+    let r = run(&w);
+    let table = r.at(TableKind::Holdings, 1, h1).await;
+    let epoch = table.epoch;
+    assert_eq!(holding(&table, people[0], token), Some(100));
+
+    // people[5] sends some it never received: the token moves balances without events, so it's
+    // read from state from now on
+    let h2 = apply(&w, 2, 0, &[], &[(people[5], token, -10)]);
+    let table = r.at(TableKind::Holdings, 2, h2).await;
+    assert_eq!(table.epoch, epoch, "its holders read again, not the table built again");
+    assert_eq!(holding(&table, people[0], token), Some(42));
+    assert_eq!(holding(&table, people[1], token), Some(42));
+    assert_eq!(holding(&table, people[5], token), None);
+    assert_eq!(holding(&table, people[2], other), Some(5), "other tokens as they were");
     r.stop().await;
 }

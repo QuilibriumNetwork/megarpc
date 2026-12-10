@@ -1,6 +1,6 @@
 //! What megarpc's private-query server and its clients share: the tables' keys and record
-//! encodings, the wire messages, the post-quantum envelope (ML-KEM-768) and signed documents
-//! (ML-DSA-65).
+//! encodings, the wire messages, the post-quantum envelope (sntrup761) and signed documents
+//! (Falcon-512).
 
 pub mod envelope;
 pub mod signed;

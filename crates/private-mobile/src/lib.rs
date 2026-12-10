@@ -27,7 +27,7 @@ pub struct PrivateClientConfig {
     pub chain_id: u64,
     /// megarpc's private endpoint, for the built-in transport (`https://host:8549`).
     pub endpoint: String,
-    /// megarpc's ML-DSA-65 verifying key (its `verifying.key`), pinned.
+    /// megarpc's Falcon-512 verifying key (its `verifying.key`), pinned.
     pub verifying_key: Vec<u8>,
     /// The key tokens are issued under.
     pub api_key: Option<String>,
@@ -74,7 +74,7 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for TransportError {
 }
 
 /// How sealed requests reach megarpc's private endpoint, implemented by the app: its anonymous
-/// network's client. The bytes are opaque (sealed end to end with ML-KEM-768).
+/// network's client. The bytes are opaque (sealed end to end with sntrup761).
 #[uniffi::export(foreign)]
 #[async_trait::async_trait]
 pub trait PrivateTransport: Send + Sync {

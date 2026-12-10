@@ -12,16 +12,22 @@ workspace = true
 
 [dependencies]
 chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
+# Falcon-512. Pinned: a signing key on disk must decode the same after an upgrade.
+fn-dsa = "=0.4.0"
 hkdf = "0.12.4"
 megarpc-pir.workspace = true
 megarpc-pq-token.workspace = true
-ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
-ml-kem = { version = "0.2.3", features = ["deterministic"] }
 postcard.workspace = true
+rand_chacha = "0.10.0"
 serde.workspace = true
 sha2 = { workspace = true, features = ["std"] }
 sha3.workspace = true
+# Streamlined NTRU Prime (sntrup761). Pinned: KEM keys on disk must decode the same after an upgrade.
+sntrup = "=0.4.0"
 thiserror.workspace = true
 
 [dev-dependencies]
+# PQClean's sntrup761, to check the envelope's KEM against an independent implementation.
+pqcrypto-ntruprime = { version = "0.1.6", default-features = false }
+pqcrypto-traits = "0.3.5"
 rand = { workspace = true, features = ["std_rng"] }

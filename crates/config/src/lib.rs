@@ -983,7 +983,7 @@ pub struct PrivateConfig {
     pub max_bucket_bins_log2: u32,
     /// Bytes of overflow each bucket carries in the clear.
     pub stash_bytes: u32,
-    /// How often the ML-KEM key requests are sealed to is replaced (the previous one is still
+    /// How often the KEM key requests are sealed to is replaced (the previous one is still
     /// accepted for one more period, then deleted).
     #[serde(with = "humantime_serde")]
     pub kem_rotation: Duration,

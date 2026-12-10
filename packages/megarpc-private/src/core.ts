@@ -18,7 +18,7 @@ export interface PrivateTransport {
 export interface PrivateProviderOptions {
   /** The chain's EIP-155 id. */
   chainId: number;
-  /** megarpc's ML-DSA-65 verifying key (its `verifying.key`), pinned. */
+  /** megarpc's Falcon-512 verifying key (its `verifying.key`), pinned. */
   verifyingKey: Uint8Array;
   /** How requests reach megarpc: an anonymous network in production. */
   transport: PrivateTransport;

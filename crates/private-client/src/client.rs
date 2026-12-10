@@ -33,7 +33,7 @@ const PAGE_SCHEDULE: [u16; 5] = [1, 2, 4, 8, 16];
 pub struct ClientConfig {
     /// The chain the client reads (its EIP-155 id).
     pub chain_id: u64,
-    /// megarpc's ML-DSA-65 verifying key, pinned: nothing megarpc signs is taken otherwise.
+    /// megarpc's Falcon-512 verifying key, pinned: nothing megarpc signs is taken otherwise.
     pub verifying_key: Vec<u8>,
     /// Use a transport that doesn't hide the sender (tests, or a deliberate choice). Without it,
     /// private and visible requests fail closed on such a transport.

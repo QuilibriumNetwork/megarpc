@@ -1,7 +1,7 @@
 //! End-to-end encryption to megarpc's private endpoint, so the anonymous transport (and anyone on
-//! the path) sees only sizes: ML-KEM-768 (FIPS 203) to megarpc's published encapsulation key,
-//! HKDF-SHA256 for a request key and a response key, ChaCha20-Poly1305 for both directions.
-//! Each key is used for exactly one message, so the nonce is fixed.
+//! the path) sees only sizes: sntrup761 (Streamlined NTRU Prime) to megarpc's published
+//! encapsulation key, HKDF-SHA256 for a request key and a response key, ChaCha20-Poly1305 for
+//! both directions. Each key is used for exactly one message, so the nonce is fixed.
 //!
 //! Plaintexts are padded to a size class before sealing, so a message's length shows only its
 //! class: 1 KiB, then powers of two.
@@ -15,24 +15,27 @@
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use hkdf::Hkdf;
-use ml_kem::kem::{Decapsulate, DecapsulationKey, EncapsulationKey};
-use ml_kem::{EncapsulateDeterministic, EncodedSizeUser, KemCore, MlKem768, MlKem768Params};
+use rand_chacha::ChaCha20Rng;
+use rand_chacha::rand_core::SeedableRng;
 use sha2::Sha256;
+use sntrup::{Ciphertext, DecapsulationKey, EncapsulationKey, Sntrup761, Sntrup761Params};
 
 use crate::{Error, Result};
 
 /// Envelope format version.
-pub const ENVELOPE_VERSION: u8 = 2;
+pub const ENVELOPE_VERSION: u8 = 3;
 /// Bytes of the key id after the version.
 pub const KEY_ID_BYTES: usize = 8;
-/// ML-KEM-768 encapsulation key bytes.
-pub const KEM_KEY_BYTES: usize = 1184;
-/// ML-KEM-768 ciphertext bytes.
-pub const KEM_CIPHERTEXT_BYTES: usize = 1088;
+/// sntrup761 encapsulation key bytes.
+pub const KEM_KEY_BYTES: usize = 1158;
+/// sntrup761 decapsulation key bytes, as [`KemSecret::to_bytes`] encodes it.
+pub const KEM_SECRET_BYTES: usize = 1763;
+/// sntrup761 ciphertext bytes.
+pub const KEM_CIPHERTEXT_BYTES: usize = 1039;
 /// The smallest padded plaintext.
 pub const MIN_CLASS: usize = 1024;
 
-const INFO: &[u8] = b"megarpc-private/envelope/v2";
+const INFO: &[u8] = b"megarpc-private/envelope/v3";
 
 /// The id an envelope names its encapsulation key by.
 pub fn key_id(ek: &[u8]) -> [u8; KEY_ID_BYTES] {
@@ -53,38 +56,55 @@ pub fn envelope_key_id(envelope: &[u8]) -> Option<[u8; KEY_ID_BYTES]> {
 
 /// megarpc's decapsulation key.
 pub struct KemSecret {
-    dk: DecapsulationKey<MlKem768Params>,
-    ek: EncapsulationKey<MlKem768Params>,
+    dk: DecapsulationKey<Sntrup761Params>,
+    ek: EncapsulationKey<Sntrup761Params>,
 }
 
 impl KemSecret {
-    /// The key pair from 64 bytes of seed (FIPS 203's d and z).
-    pub fn from_seed(seed: &[u8; 64]) -> Self {
-        let d = ml_kem::B32::try_from(&seed[..32]).expect("32 bytes");
-        let z = ml_kem::B32::try_from(&seed[32..]).expect("32 bytes");
-        let (dk, ek) = MlKem768::generate_deterministic(&d, &z);
+    /// A new key pair drawn from `seed` (which must be secret and fresh). Store
+    /// [`Self::to_bytes`], not the seed: it decodes to the same key whatever a later key
+    /// generator does.
+    pub fn from_seed(seed: &[u8; 32]) -> Self {
+        let (ek, dk) = Sntrup761::generate_key_deterministic(seed);
         Self { dk, ek }
+    }
+
+    /// The key pair [`Self::to_bytes`] encoded.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() != KEM_SECRET_BYTES {
+            return Err(Error::Envelope("an sntrup761 decapsulation key's length"));
+        }
+        let dk = DecapsulationKey::<Sntrup761Params>::try_from(bytes)
+            .map_err(|_| Error::Envelope("an sntrup761 decapsulation key's encoding"))?;
+        let ek = dk.encapsulation_key();
+        Ok(Self { dk, ek })
+    }
+
+    /// The decapsulation key's encoding (secret: it holds the encapsulation key too).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.dk.as_ref().to_vec()
     }
 
     /// The encapsulation key, as megarpc publishes it.
     pub fn public(&self) -> Vec<u8> {
-        self.ek.as_bytes().to_vec()
+        self.ek.as_ref().to_vec()
     }
 
     /// Opens a sealed request, returning its plaintext and the key to seal the reply with.
     pub fn open(&self, envelope: &[u8]) -> Result<(Vec<u8>, ReplyKey)> {
         const HEAD: usize = 1 + KEY_ID_BYTES;
         if envelope.len() < HEAD + KEM_CIPHERTEXT_BYTES || envelope[0] != ENVELOPE_VERSION {
-            return Err(Error::Envelope("not a version 2 envelope"));
+            return Err(Error::Envelope("not a version 3 envelope"));
         }
         if envelope_key_id(envelope) != Some(key_id(&self.public())) {
             return Err(Error::Envelope("sealed to another key"));
         }
         let envelope = &envelope[KEY_ID_BYTES..];
         let ct_bytes = &envelope[1..1 + KEM_CIPHERTEXT_BYTES];
-        let ct = ml_kem::Ciphertext::<MlKem768>::try_from(ct_bytes).map_err(|_| Error::Envelope("kem ciphertext"))?;
-        let shared = self.dk.decapsulate(&ct).map_err(|()| Error::Envelope("decapsulation"))?;
-        let (request, reply) = derive(shared.as_slice(), ct_bytes);
+        let ct = Ciphertext::<Sntrup761Params>::try_from(ct_bytes).map_err(|_| Error::Envelope("kem ciphertext"))?;
+        // a ciphertext that doesn't decapsulate yields an unrelated secret: the AEAD then fails
+        let shared = self.dk.decapsulate(&ct);
+        let (request, reply) = derive(shared.as_ref(), ct_bytes);
         let padded = ChaCha20Poly1305::new(&request)
             .decrypt(&Nonce::default(), Payload { msg: &envelope[1 + KEM_CIPHERTEXT_BYTES..], aad: ct_bytes })
             .map_err(|_| Error::Envelope("authentication"))?;
@@ -128,19 +148,19 @@ impl ResponseKey {
 
 /// Seals `plaintext` to megarpc's encapsulation key `ek`. `randomness` must be fresh.
 pub fn seal(ek: &[u8], plaintext: &[u8], randomness: [u8; 32]) -> Result<(Vec<u8>, ResponseKey)> {
-    let ek_array = ml_kem::Encoded::<EncapsulationKey<MlKem768Params>>::try_from(ek)
-        .map_err(|_| Error::Envelope("an ML-KEM-768 key is 1184 bytes"))?;
-    let ek = EncapsulationKey::<MlKem768Params>::from_bytes(&ek_array);
-    let m = ml_kem::B32::from(randomness);
-    let (ct, shared) = ek.encapsulate_deterministic(&m).map_err(|_| Error::Envelope("encapsulation"))?;
-    let (request, reply) = derive(shared.as_slice(), ct.as_slice());
+    if ek.len() != KEM_KEY_BYTES {
+        return Err(Error::Envelope("an sntrup761 key is 1158 bytes"));
+    }
+    let ek = EncapsulationKey::<Sntrup761Params>::try_from(ek).map_err(|_| Error::Envelope("an sntrup761 key"))?;
+    let (ct, shared) = ek.encapsulate(&mut ChaCha20Rng::from_seed(randomness));
+    let (request, reply) = derive(shared.as_ref(), ct.as_ref());
     let sealed = ChaCha20Poly1305::new(&request)
-        .encrypt(&Nonce::default(), Payload { msg: &pad(plaintext), aad: ct.as_slice() })
+        .encrypt(&Nonce::default(), Payload { msg: &pad(plaintext), aad: ct.as_ref() })
         .expect("in-memory encryption");
     let mut out = Vec::with_capacity(1 + KEY_ID_BYTES + KEM_CIPHERTEXT_BYTES + sealed.len());
     out.push(ENVELOPE_VERSION);
-    out.extend_from_slice(&key_id(ek.as_bytes().as_slice()));
-    out.extend_from_slice(ct.as_slice());
+    out.extend_from_slice(&key_id(ek.as_ref()));
+    out.extend_from_slice(ct.as_ref());
     out.extend_from_slice(&sealed);
     Ok((out, ResponseKey(reply)))
 }
@@ -175,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_sealed_request_and_its_reply_round_trip() {
-        let server = KemSecret::from_seed(&[7; 64]);
+        let server = KemSecret::from_seed(&[7; 32]);
         let ek = server.public();
         assert_eq!(ek.len(), KEM_KEY_BYTES);
         let (envelope, response_key) = seal(&ek, b"hello", [1; 32]).unwrap();
@@ -196,9 +216,51 @@ mod tests {
         bad_ct[20] ^= 1;
         assert!(server.open(&bad_ct).is_err());
         // another server can't open it
-        assert!(KemSecret::from_seed(&[8; 64]).open(&envelope).is_err());
+        assert!(KemSecret::from_seed(&[8; 32]).open(&envelope).is_err());
         // two requests with fresh randomness share nothing
         let (other, _) = seal(&ek, b"hello", [2; 32]).unwrap();
         assert_ne!(other[9..9 + KEM_CIPHERTEXT_BYTES], envelope[9..9 + KEM_CIPHERTEXT_BYTES]);
+    }
+
+    #[test]
+    fn a_stored_key_opens_what_was_sealed_to_it() {
+        let server = KemSecret::from_seed(&[9; 32]);
+        let stored = server.to_bytes();
+        assert_eq!(stored.len(), KEM_SECRET_BYTES);
+        let reloaded = KemSecret::from_bytes(&stored).unwrap();
+        assert_eq!(reloaded.public(), server.public());
+        let (envelope, _) = seal(&server.public(), b"kept", [3; 32]).unwrap();
+        assert_eq!(reloaded.open(&envelope).unwrap().0, b"kept");
+        assert!(KemSecret::from_bytes(&stored[1..]).is_err());
+        assert!(seal(&server.public()[1..], b"x", [3; 32]).is_err());
+    }
+
+    /// The KEM agrees with PQClean's sntrup761 both ways, on its keys as encoded too.
+    #[test]
+    fn the_kem_is_pqcleans_sntrup761() {
+        use pqcrypto_ntruprime::sntrup761 as reference;
+        use pqcrypto_traits::kem::{Ciphertext as _, PublicKey as _, SecretKey as _, SharedSecret as _};
+
+        for seed in 0..8u8 {
+            // our key pair: the reference encapsulates to it and decapsulates with our secret key
+            let ours = KemSecret::from_seed(&[seed; 32]);
+            let ek = reference::PublicKey::from_bytes(&ours.public()).unwrap();
+            let (shared, ct) = reference::encapsulate(&ek);
+            let ct_ours = Ciphertext::<Sntrup761Params>::try_from(ct.as_bytes()).unwrap();
+            assert_eq!(ours.dk.decapsulate(&ct_ours).as_ref(), shared.as_bytes());
+            let sk = reference::SecretKey::from_bytes(&ours.to_bytes()).unwrap();
+            assert_eq!(reference::decapsulate(&ct, &sk).as_bytes(), shared.as_bytes());
+
+            // the reference's key pair: we encapsulate, it decapsulates, and our decoding of its
+            // secret key does too
+            let (ek, sk) = reference::keypair();
+            let theirs = EncapsulationKey::<Sntrup761Params>::try_from(ek.as_bytes()).unwrap();
+            let (ct, shared) = theirs.encapsulate(&mut ChaCha20Rng::from_seed([seed; 32]));
+            let ct_ref = reference::Ciphertext::from_bytes(ct.as_ref()).unwrap();
+            assert_eq!(reference::decapsulate(&ct_ref, &sk).as_bytes(), shared.as_ref());
+            let decoded = KemSecret::from_bytes(sk.as_bytes()).unwrap();
+            assert_eq!(decoded.public(), ek.as_bytes());
+            assert_eq!(decoded.dk.decapsulate(&ct).as_ref(), shared.as_ref());
+        }
     }
 }

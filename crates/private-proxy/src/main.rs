@@ -20,7 +20,7 @@ struct Args {
     /// megarpc's private endpoint (`http://host:8549`).
     #[arg(long)]
     endpoint: String,
-    /// megarpc's ML-DSA-65 verifying key (its `verifying.key`), pinned.
+    /// megarpc's Falcon-512 verifying key (its `verifying.key`), pinned.
     #[arg(long)]
     verifying_key: PathBuf,
     /// The chain's EIP-155 id.

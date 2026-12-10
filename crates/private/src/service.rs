@@ -35,7 +35,7 @@ fn now() -> u64 {
 /// The private endpoint's state.
 pub struct PrivateService {
     keys: ServerKeys,
-    /// The signed [`ServerInfo`], re-signed when the ML-KEM key rotates.
+    /// The signed [`ServerInfo`], re-signed when the KEM key rotates.
     info: parking_lot::RwLock<Signed>,
     /// What the info says besides the key.
     info_template: ServerInfo,
@@ -112,13 +112,13 @@ impl PrivateService {
         wire::encode(&*self.info.read()).unwrap_or_default()
     }
 
-    /// Rotates the ML-KEM key if its period is over, re-signing the info.
+    /// Rotates the KEM key if its period is over, re-signing the info.
     pub fn rotate_keys(&self) -> Result<bool> {
         if !self.keys.kem.rotate(now())? {
             return Ok(false);
         }
         *self.info.write() = sign_info(&self.keys, &self.info_template)?;
-        tracing::info!("private endpoint's ML-KEM key rotated");
+        tracing::info!("private endpoint's KEM key rotated");
         Ok(true)
     }
 
@@ -276,7 +276,7 @@ impl PrivateService {
         Ok(signed)
     }
 
-    /// Rotates the ML-KEM key when its period ends (checked every minute) and drops expired
+    /// Rotates the KEM key when its period ends (checked every minute) and drops expired
     /// registrations and spent nullifiers of expired roots (hourly), until `shutdown`.
     pub async fn maintain(self: Arc<Self>, mut shutdown: watch::Receiver<bool>) {
         let mut minutes = 0u64;

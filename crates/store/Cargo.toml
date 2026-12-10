@@ -10,6 +10,10 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Settings other crates' tests need (a short change log).
+testing = []
+
 [dependencies]
 alloy-primitives.workspace = true
 getrandom.workspace = true

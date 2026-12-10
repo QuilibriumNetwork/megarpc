@@ -11,7 +11,7 @@
 #   cargo run --release -p megarpc -- -config configs/mainnet-lite-private.local.yaml
 #
 # On first start the endpoint makes its keys under private.data_dir/keys (keep them: the signing
-# key is what clients pin) and writes the ML-DSA-65 verifying key to private.data_dir/verifying.key.
+# key is what clients pin) and writes the Falcon-512 verifying key to private.data_dir/verifying.key.
 # The tables are built once the node is serving, then follow it block by block and survive
 # restarts. Requests and replies are sealed end to end; clients reach :8549 through an anonymous
 # network, so expose it to that network's relays, not to the open internet.

@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # A private endpoint over a simulated node, for other crates' tests.
-testing = ["dep:tempfile"]
+testing = ["dep:tempfile", "megarpc-store/testing"]
 
 [dependencies]
 alloy-primitives.workspace = true

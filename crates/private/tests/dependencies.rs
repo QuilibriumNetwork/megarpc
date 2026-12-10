@@ -4,7 +4,7 @@
 //!
 //! One exception, by design: the direct HTTP transport (testing, refused unless allowed) speaks TLS
 //! through rustls on aws-lc-rs, whose key exchanges are classical or hybrid. Nothing relies on it:
-//! requests are sealed with ML-KEM-768 and answers checked against ML-DSA-65 signatures whatever
+//! requests are sealed with sntrup761 and answers checked against Falcon-512 signatures whatever
 //! carries them.
 
 use std::process::Command;

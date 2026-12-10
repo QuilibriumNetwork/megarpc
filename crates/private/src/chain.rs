@@ -4,7 +4,8 @@
 //!   when the table is built, then, block by block, the accounts each block's change set names,
 //!   re-read at the index's block.
 //! - The **holdings** table is read from the index (the hot store), owner by owner, as the API's
-//!   `megarpc_getHoldings` reads it; the store's change log names the owners each block touched.
+//!   `megarpc_getHoldings` reads it; the store's change log names the owners each block touched,
+//!   and the tokens whose holders all read differently from then on (answered from state).
 //!
 //! Each table follows the store's change log on its own ([`ChainTables::run`]), so it's at the
 //! block the index has applied (within a poll of it), and one table being built doesn't hold the
@@ -13,15 +14,23 @@
 //! **Restarts.** Tables, builds and each table's place in the change log are kept on disk, and the
 //! store keeps its change log across restarts: after a restart each table opens as it was and
 //! catches up from the log, and a build that was interrupted resumes from its last checkpoint. A
-//! failed update is retried from the table on disk, which is consistent at every step. A table is
-//! built again only when it can't catch up: the change log or the node's change sets no longer
-//! reach back to it, a block was reverted whose changes it doesn't know, a bucket outgrew its
-//! layout, or holdings changed in ways only reading them all again finds.
+//! failed update is retried from the table on disk, which is consistent at every step; a read at a
+//! block the node has just reorganized away waits for the index to move off it.
+//!
+//! **Builds** read the change log as they go ([`Drain`]), keeping the owners or accounts it names
+//! in their own directory, and read those again once the table is laid out; so a build needs the
+//! log to reach back only to where it last read, however long it takes. A table is built again
+//! only when it can't catch up: the change log or the node's change sets no longer reach back to
+//! it, a block was reverted whose changes it doesn't know, a bucket outgrew its layout, or
+//! holdings changed in ways only reading them all again finds (a seed).
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, U256};
 use alloy_sol_types::{SolCall, sol};
@@ -30,7 +39,7 @@ use megarpc_private_proto::tables::{
     AccountRecord, Holding, HoldingKind, HoldingsPage, TableKind, account_key, holdings_key,
 };
 use megarpc_store::{BalanceSource, ChainStore, StoreEvent};
-use megarpc_types::{AccountSource, AccountView, BlockRef, CallOutcome, ContractCaller};
+use megarpc_types::{AccountSource, AccountView, BackendError, BlockRef, CallOutcome, ContractCaller};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -62,6 +71,13 @@ const GROWTH: usize = 1;
 const SCAN_PAGE: usize = 10_000;
 /// Change-log events applied in one update.
 const EVENTS_PER_UPDATE: usize = 256;
+/// Owners (or accounts) read again in one update, at most.
+const ENTRIES_PER_UPDATE: usize = 100_000;
+/// How often a build reads the change log while it runs (nothing to do when it's quiet).
+const DRAIN_EVERY: Duration = Duration::from_secs(1);
+/// How long a read at the index's head waits for the node to have it (the index is about to
+/// revert a block the node has reorganized away).
+const HEAD_WAIT: Duration = Duration::from_secs(30);
 /// The wait before retrying a failed update or build, doubling up to the second.
 const RETRY: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(60));
 /// Entries (accounts, or owners) a build reads between checkpoints, unless set otherwise.
@@ -101,9 +117,8 @@ impl Follow {
 /// A build's progress, saved with its checkpoints.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Progress {
-    log_id: [u8; 16],
-    /// The change log's next event when the build began: the table follows from there.
-    start_seq: u64,
+    /// The index's head when the build began: its [`Drain`] lists what changed after it.
+    head_start: u64,
     /// Accounts: no part of the scan read state older than this block.
     first_block: Option<u64>,
     /// The last key read (accounts: a hashed address; holdings: an owner, right-aligned).
@@ -134,6 +149,228 @@ enum Step {
     Applied(u64),
     /// The table can't catch up and is built again.
     Rebuild(&'static str),
+}
+
+/// How a build ended.
+enum Built {
+    /// The table, at the index's head, and the change log's sequence number it follows from.
+    Done(Arc<Table>, u64),
+    /// Shutdown came first (its progress is saved).
+    Stopped,
+    /// It can't catch up with the index any more.
+    Stale(&'static str),
+}
+
+/// Why a table is built again.
+const BEHIND: &str = "it fell behind the store's change log";
+const RESET: &str = "holdings changed in ways only reading them all again finds";
+const PRUNED: &str = "a block's account changes are pruned from the node";
+const UNKNOWN_REVERT: &str = "a block was reverted whose account changes it doesn't know";
+
+/// When a build's stages stop: shutdown, or its [`Drain`] found it can't catch up.
+#[derive(Clone)]
+struct Stop {
+    shutdown: watch::Receiver<bool>,
+    give_up: Arc<AtomicBool>,
+}
+
+impl Stop {
+    fn now(&self) -> bool {
+        *self.shutdown.borrow() || self.give_up.load(Ordering::Relaxed)
+    }
+}
+
+/// A build's place in the change log, kept in its directory.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct DrainState {
+    log_id: [u8; 16],
+    /// The first event not yet read.
+    seq: u64,
+    /// Entries of the changed list already read again into the laid-out table.
+    reread: u64,
+    /// Entries of the switched list whose holders are in the changed list.
+    resolved: u64,
+}
+
+/// What a build keeps of the change log while it runs, in its directory: where it has read to,
+/// the owners (holdings) or accounts the events since the build began changed, and (holdings)
+/// the tokens whose holders all read differently from then on. Once the table is laid out they're
+/// read again into it. A list's entries are appended (and synced) before the place moves past
+/// their events, so a crash leaves at most entries listed twice, which reading twice makes good.
+struct Drain {
+    kind: TableKind,
+    /// The build's directory.
+    dir: PathBuf,
+    /// The chain's tables' directory (where blocks' changed accounts are remembered).
+    tables_dir: PathBuf,
+    store: Arc<ChainStore>,
+    source: Option<Arc<dyn AccountSource>>,
+    state: DrainState,
+}
+
+const DRAIN_STATE: &str = "drain";
+const CHANGED_LIST: &str = "changed";
+const SWITCHED_LIST: &str = "switched";
+
+fn storage(e: impl std::fmt::Display) -> Error {
+    Error::Storage(e.to_string())
+}
+
+impl Drain {
+    /// A drain from the change log's next event, in a new build's directory.
+    fn create(
+        kind: TableKind,
+        dir: PathBuf,
+        tables_dir: PathBuf,
+        store: Arc<ChainStore>,
+        source: Option<Arc<dyn AccountSource>>,
+    ) -> Result<Self> {
+        let hot = store.hot();
+        let state = DrainState { log_id: hot.change_log_id(), seq: hot.change_seq(), reread: 0, resolved: 0 };
+        for list in [CHANGED_LIST, SWITCHED_LIST] {
+            std::fs::File::create(dir.join(list)).map_err(storage)?;
+        }
+        let drain = Self { kind, dir, tables_dir, store, source, state };
+        drain.save()?;
+        Ok(drain)
+    }
+
+    /// The drain in a build's directory, if it has one following this store's change log.
+    fn open(
+        kind: TableKind,
+        dir: PathBuf,
+        tables_dir: PathBuf,
+        store: Arc<ChainStore>,
+        source: Option<Arc<dyn AccountSource>>,
+    ) -> Result<Option<Self>> {
+        let bytes = match std::fs::read(dir.join(DRAIN_STATE)) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(storage(e)),
+        };
+        let Ok(state) = postcard::from_bytes::<DrainState>(&bytes) else { return Ok(None) };
+        if state.log_id != store.hot().change_log_id() {
+            return Ok(None);
+        }
+        for list in [CHANGED_LIST, SWITCHED_LIST] {
+            let file = match OpenOptions::new().write(true).open(dir.join(list)) {
+                Ok(file) => file,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(storage(e)),
+            };
+            // an entry a crash cut short goes: its events are read again
+            let len = file.metadata().map_err(storage)?.len();
+            file.set_len(len - len % 20).map_err(storage)?;
+        }
+        Ok(Some(Self { kind, dir, tables_dir, store, source, state }))
+    }
+
+    fn save(&self) -> Result<()> {
+        let bytes = postcard::to_stdvec(&self.state).map_err(storage)?;
+        write_atomic(&self.dir.join(DRAIN_STATE), &bytes)
+    }
+
+    /// Where a table laid out by this build follows the change log from.
+    fn follow(&self) -> Follow {
+        Follow { log_id: self.state.log_id, seq: self.state.seq }
+    }
+
+    /// Reads the change log to its end, listing what its events changed; why the build can't
+    /// catch up any more, if it can't.
+    fn catch_up(&mut self) -> Result<Option<&'static str>> {
+        let store = self.store.clone();
+        let hot = store.hot();
+        loop {
+            let Some((events, next)) = hot.changes_since(self.state.seq, EVENTS_PER_UPDATE)? else {
+                return Ok(Some(BEHIND));
+            };
+            if events.is_empty() {
+                return Ok(None);
+            }
+            let mut changed = BTreeSet::new();
+            let mut switched = BTreeSet::new();
+            for event in events {
+                match (self.kind, event) {
+                    (
+                        TableKind::Holdings,
+                        StoreEvent::Applied { owners, .. }
+                        | StoreEvent::Reverted { owners, .. }
+                        | StoreEvent::Corrected { owners },
+                    ) => changed.extend(owners),
+                    (TableKind::Holdings, StoreEvent::Switched { tokens }) => switched.extend(tokens),
+                    (TableKind::Holdings, StoreEvent::Reset) => return Ok(Some(RESET)),
+                    (TableKind::Accounts, StoreEvent::Applied { number, hash, .. }) => {
+                        let source = self
+                            .source
+                            .as_ref()
+                            .ok_or(Error::BadRequest("this chain's node can't list its accounts"))?;
+                        let Some(addresses) = source.changed(number)? else { return Ok(Some(PRUNED)) };
+                        remember(&self.tables_dir, number, hash, &addresses)?;
+                        changed.extend(addresses);
+                    }
+                    (TableKind::Accounts, StoreEvent::Reverted { number, hash, .. }) => {
+                        match recall(&self.tables_dir, number, hash) {
+                            Some(addresses) => changed.extend(addresses),
+                            None => return Ok(Some(UNKNOWN_REVERT)),
+                        }
+                    }
+                    (TableKind::Accounts, _) => {}
+                }
+            }
+            self.append(CHANGED_LIST, changed)?;
+            self.append(SWITCHED_LIST, switched)?;
+            self.state.seq = next;
+            self.save()?;
+        }
+    }
+
+    /// Lists `addresses` as changed.
+    fn append_changed(&self, addresses: impl IntoIterator<Item = Address>) -> Result<()> {
+        self.append(CHANGED_LIST, addresses)
+    }
+
+    fn append(&self, list: &str, addresses: impl IntoIterator<Item = Address>) -> Result<()> {
+        let bytes: Vec<u8> = addresses.into_iter().flat_map(|a| a.0.0).collect();
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let mut file = OpenOptions::new().append(true).open(self.dir.join(list)).map_err(storage)?;
+        file.write_all(&bytes).map_err(storage)?;
+        file.sync_data().map_err(storage)
+    }
+
+    /// The number of entries in a list.
+    fn len(&self, list: &str) -> Result<u64> {
+        Ok(std::fs::metadata(self.dir.join(list)).map_err(storage)?.len() / 20)
+    }
+
+    /// Up to `max` of a list's entries from entry `from` on.
+    fn read(&self, list: &str, from: u64, max: usize) -> Result<Vec<Address>> {
+        let mut file = std::fs::File::open(self.dir.join(list)).map_err(storage)?;
+        file.seek(SeekFrom::Start(from * 20)).map_err(storage)?;
+        let mut bytes = Vec::with_capacity(max * 20);
+        file.take(max as u64 * 20).read_to_end(&mut bytes).map_err(storage)?;
+        addresses(&bytes[..bytes.len() - bytes.len() % 20]).ok_or(Error::Internal("a drain's list"))
+    }
+
+    /// Lists the holders of the tokens switched since the last call as changed.
+    fn resolve_switched(&mut self) -> Result<()> {
+        let end = self.len(SWITCHED_LIST)?;
+        if self.state.resolved == end {
+            return Ok(());
+        }
+        let tokens: BTreeSet<Address> =
+            self.read(SWITCHED_LIST, self.state.resolved, (end - self.state.resolved) as usize)?.into_iter().collect();
+        let holders = self.store.hot().holders_of(&tokens)?;
+        self.append_changed(holders)?;
+        self.state.resolved = end;
+        self.save()
+    }
+
+    fn set_reread(&mut self, reread: u64) -> Result<()> {
+        self.state.reread = reread;
+        self.save()
+    }
 }
 
 /// One chain's tables.
@@ -180,6 +417,34 @@ pub fn account_value(view: &AccountView) -> Result<Option<Vec<u8>>> {
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| Error::Failed(e.to_string()))?
+}
+
+fn touched_path(tables_dir: &Path, number: u64) -> PathBuf {
+    tables_dir.join("touched").join(number.to_string())
+}
+
+/// Keeps a block's changed accounts on disk, for when it's reverted.
+fn remember(tables_dir: &Path, number: u64, hash: B256, changed: &[Address]) -> Result<()> {
+    let path = touched_path(tables_dir, number);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(storage)?;
+    }
+    let mut bytes = hash.to_vec();
+    for a in changed {
+        bytes.extend_from_slice(a.as_slice());
+    }
+    write_atomic(&path, &bytes)?;
+    if let Some(old) = number.checked_sub(REMEMBERED_BLOCKS) {
+        let _ = std::fs::remove_file(touched_path(tables_dir, old));
+    }
+    Ok(())
+}
+
+/// The accounts block `number` (with `hash`) changed, if remembered.
+fn recall(tables_dir: &Path, number: u64, hash: B256) -> Option<Vec<Address>> {
+    let bytes = std::fs::read(touched_path(tables_dir, number)).ok()?;
+    let (h, rest) = bytes.split_at_checked(32)?;
+    (h == hash.as_slice()).then(|| addresses(rest)).flatten()
 }
 
 /// Addresses as a file holds them: 20 bytes each.
@@ -372,12 +637,16 @@ impl ChainTables {
             self.publish(table)?;
         }
         match self.build(kind, shutdown).await? {
-            Some((table, seq)) => {
+            Built::Done(table, seq) => {
                 let old = self.publish(table.clone())?;
                 self.remove_others(kind, &table, old.as_deref());
                 Ok(Step::Started(seq))
             }
-            None => Ok(Step::Stopped),
+            Built::Stopped => Ok(Step::Stopped),
+            Built::Stale(why) => {
+                TableBuilder::discard(&self.build_dir(kind));
+                Ok(Step::Rebuild(why))
+            }
         }
     }
 
@@ -449,7 +718,7 @@ impl ChainTables {
     async fn step(&self, kind: TableKind, seq: u64) -> Result<Step> {
         let hot = self.store.hot();
         let Some((events, next)) = hot.changes_since(seq, EVENTS_PER_UPDATE)? else {
-            return Ok(Step::Rebuild("it fell behind the store's change log"));
+            return Ok(Step::Rebuild(BEHIND));
         };
         if events.is_empty() {
             return Ok(Step::Idle);
@@ -458,10 +727,11 @@ impl ChainTables {
         if table.is_broken() {
             return Err(Error::Failed("its last update didn't reach the disk".into()));
         }
-        let follow = Follow { log_id: hot.change_log_id(), seq: next };
+        let (from, to) =
+            (Follow { log_id: hot.change_log_id(), seq }, Follow { log_id: hot.change_log_id(), seq: next });
         let rebuild = match kind {
-            TableKind::Accounts => self.apply_accounts(&table, events, follow).await?,
-            TableKind::Holdings => self.apply_holdings(&table, events, follow).await?,
+            TableKind::Accounts => self.apply_accounts(&table, events, to).await?,
+            TableKind::Holdings => self.apply_holdings(&table, events, from, to).await?,
         };
         Ok(match rebuild {
             Some(why) => Step::Rebuild(why),
@@ -474,96 +744,49 @@ impl ChainTables {
     }
 
     /// Builds the kind's table at the index's head, resuming an earlier build if it can still
-    /// catch up; `None` if shutdown came first. The table follows from where the build began.
-    async fn build(&self, kind: TableKind, shutdown: &watch::Receiver<bool>) -> Result<Option<(Arc<Table>, u64)>> {
+    /// catch up. The change log is read alongside ([`Drain`]); once the table is laid out, what it
+    /// named is read again, and the table follows the log from where that left off.
+    async fn build(&self, kind: TableKind, shutdown: &watch::Receiver<bool>) -> Result<Built> {
         let dir = self.build_dir(kind);
-        let hot = self.store.hot();
-        let resumed = {
-            let (d, out) = (dir.clone(), self.settings.dir.clone());
-            match blocking(move || TableBuilder::resume(&d, &out)).await {
-                Ok(Some((stage, extra))) => match Progress::decode(&extra) {
-                    Some(progress) if self.resumable(kind, &progress).await? => Some((stage, progress)),
-                    _ => {
-                        tracing::info!(
-                            chain = self.chain_id,
-                            table = kind.as_str(),
-                            "an earlier build can't catch up any more; starting over"
-                        );
-                        None
-                    }
-                },
-                Ok(None) => None,
-                Err(e) => {
-                    tracing::warn!(chain = self.chain_id, table = kind.as_str(), error = %e, "an earlier build doesn't resume; starting over");
-                    None
-                }
-            }
-        };
-        let (stage, mut progress) = match resumed {
-            Some((stage, progress)) => {
+        let (stage, mut progress, drain) = match self.resume(kind).await? {
+            Some(resumed) => {
                 tracing::info!(chain = self.chain_id, table = kind.as_str(), "resuming a private table's build");
-                (stage, progress)
+                resumed
             }
             None => {
-                let progress =
-                    Progress { log_id: hot.change_log_id(), start_seq: hot.change_seq(), ..Default::default() };
                 let (d, out, chain_id) = (dir.clone(), self.settings.dir.clone(), self.chain_id);
-                let builder = blocking(move || TableBuilder::create(&d, &out, kind, chain_id)).await?;
-                (Resumed::Adding(builder), progress)
-            }
-        };
-        let started = std::time::Instant::now();
-        let table = match stage {
-            Resumed::Laid(table) => table,
-            Resumed::Laying(builder) => match self.lay_out(builder, &progress, shutdown).await? {
-                Some(table) => table,
-                None => return Ok(None),
-            },
-            Resumed::Adding(builder) => {
-                let (builder, finished) = match kind {
-                    TableKind::Accounts => self.add_accounts(builder, &mut progress, shutdown).await?,
-                    TableKind::Holdings => self.add_holdings(builder, &mut progress, shutdown).await?,
-                };
-                if !finished {
-                    return Ok(None);
-                }
-                match self.lay_out(builder, &progress, shutdown).await? {
-                    Some(table) => table,
-                    None => return Ok(None),
-                }
-            }
-        };
-        let table = Arc::new(table);
-        // bring it to the index's head; it follows the log from where the build began
-        let follow = Follow { log_id: progress.log_id, seq: progress.start_seq };
-        let head = self.head()?;
-        match kind {
-            TableKind::Accounts => {
-                let source =
-                    self.source.clone().ok_or(Error::BadRequest("this chain's node can't list its accounts"))?;
-                // the scan read state at or after `first_block`; accounts changed between it and
-                // the index's head are read again at the head
-                let first = progress.first_block.unwrap_or(head.0);
-                let (low, high) = (first.min(head.0), first.max(head.0));
-                let dirty = blocking(move || {
-                    let mut dirty = BTreeSet::new();
-                    for n in low + 1..=high {
-                        match source.changed(n)? {
-                            Some(addresses) => dirty.extend(addresses),
-                            None => return Err(Error::Failed(format!("block {n}'s account changes are pruned"))),
-                        }
-                    }
-                    Ok(dirty)
+                let (tables, store, source) = (self.settings.dir.clone(), self.store.clone(), self.source.clone());
+                let (builder, drain) = blocking(move || {
+                    let builder = TableBuilder::create(&d, &out, kind, chain_id)?;
+                    // in the directory the builder has just emptied
+                    let drain = Drain::create(kind, d, tables, store, source)?;
+                    Ok((builder, drain))
                 })
                 .await?;
-                self.reread_accounts(&table, dirty, head, follow).await?;
+                // read after the drain's place, so every block after it is among the drain's
+                let progress = Progress { head_start: self.head()?.0, ..Default::default() };
+                (Resumed::Adding(builder), progress, drain)
             }
-            TableKind::Holdings => {
-                *self.state_query_owners.lock() = progress.state_owners.iter().map(|a| Address::from(*a)).collect();
-                self.save_state_owners()?;
-                self.write_owners(&table, Vec::new(), head, follow).await?;
-            }
+        };
+        let started = Instant::now();
+        let drain = Arc::new(Mutex::new(drain));
+        let stop = Stop { shutdown: shutdown.clone(), give_up: Arc::new(AtomicBool::new(false)) };
+        let (done, finished) = watch::channel(false);
+        let stages = async {
+            let laid = self.lay_down(kind, stage, &mut progress, &drain, &stop).await;
+            let _ = done.send(true);
+            laid
+        };
+        let (laid, stale) = tokio::join!(stages, self.keep_draining(kind, &drain, &stop.give_up, finished));
+        if let Some(why) = stale {
+            return Ok(Built::Stale(why));
         }
+        let Some(table) = laid? else { return Ok(Built::Stopped) };
+        let table = Arc::new(table);
+        let seq = match self.finish_build(kind, &table, &progress, &drain).await? {
+            Ok(seq) => seq,
+            Err(why) => return Ok(Built::Stale(why)),
+        };
         TableBuilder::discard(&dir);
         tracing::info!(
             chain = self.chain_id,
@@ -572,43 +795,232 @@ impl ChainTables {
             buckets = table.shape().buckets,
             bins = table.shape().pir.records(),
             disk_bytes = table.disk_bytes(),
-            block = head.0,
+            block = table.block().0,
             elapsed = ?started.elapsed(),
             "private table built"
         );
-        Ok(Some((table, progress.start_seq)))
+        Ok(Built::Done(table, seq))
     }
 
-    /// Whether an earlier build can still be finished and catch up.
-    async fn resumable(&self, kind: TableKind, progress: &Progress) -> Result<bool> {
-        let hot = self.store.hot();
-        if progress.log_id != hot.change_log_id() || hot.changes_since(progress.start_seq, 0)?.is_none() {
-            return Ok(false);
+    /// An earlier build of the kind to resume, if there's one and its drain catches up.
+    async fn resume(&self, kind: TableKind) -> Result<Option<(Resumed, Progress, Drain)>> {
+        let dir = self.build_dir(kind);
+        let (d, out) = (dir.clone(), self.settings.dir.clone());
+        let (stage, extra) = match blocking(move || TableBuilder::resume(&d, &out)).await {
+            Ok(Some(resumed)) => resumed,
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                tracing::warn!(chain = self.chain_id, table = kind.as_str(), error = %e, "an earlier build doesn't resume; starting over");
+                return Ok(None);
+            }
+        };
+        let (tables, store, source) = (self.settings.dir.clone(), self.store.clone(), self.source.clone());
+        let caught_up = match Progress::decode(&extra) {
+            None => Err("its progress is in another format"),
+            Some(progress) => {
+                blocking(move || {
+                    let Some(mut drain) = Drain::open(kind, dir, tables, store, source)? else {
+                        return Ok(Err("it has no place in this store's change log"));
+                    };
+                    Ok(match drain.catch_up()? {
+                        None => Ok((progress, drain)),
+                        Some(why) => Err(why),
+                    })
+                })
+                .await?
+            }
+        };
+        match caught_up {
+            Ok((progress, drain)) => Ok(Some((stage, progress, drain))),
+            Err(why) => {
+                tracing::info!(
+                    chain = self.chain_id,
+                    table = kind.as_str(),
+                    why,
+                    "an earlier build can't catch up any more; starting over"
+                );
+                Ok(None)
+            }
         }
-        if kind == TableKind::Accounts
-            && let (Some(first), Some(source)) = (progress.first_block, self.source.clone())
-        {
-            return blocking(move || Ok(source.changed(first + 1)?.is_some())).await;
+    }
+
+    /// Takes a build from `stage` to its table laid out; `None` if it stopped first.
+    async fn lay_down(
+        &self,
+        kind: TableKind,
+        stage: Resumed,
+        progress: &mut Progress,
+        drain: &Arc<Mutex<Drain>>,
+        stop: &Stop,
+    ) -> Result<Option<Table>> {
+        Ok(match stage {
+            Resumed::Laid(table) => Some(table),
+            Resumed::Laying(builder) => self.lay_out(builder, progress, stop).await?,
+            Resumed::Adding(builder) => {
+                let (builder, finished) = match kind {
+                    TableKind::Accounts => self.add_accounts(builder, progress, drain, stop).await?,
+                    TableKind::Holdings => self.add_holdings(builder, progress, stop).await?,
+                };
+                if !finished {
+                    return Ok(None);
+                }
+                self.lay_out(builder, progress, stop).await?
+            }
+        })
+    }
+
+    /// Reads the change log into a running build's drain every [`DRAIN_EVERY`] until `finished`;
+    /// once the build can't catch up, stops its stages (`give_up`) and says why.
+    async fn keep_draining(
+        &self,
+        kind: TableKind,
+        drain: &Arc<Mutex<Drain>>,
+        give_up: &AtomicBool,
+        mut finished: watch::Receiver<bool>,
+    ) -> Option<&'static str> {
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep(DRAIN_EVERY) => {}
+                _ = finished.changed() => return None,
+            }
+            let d = drain.clone();
+            match blocking(move || d.lock().catch_up()).await {
+                Ok(None) => {}
+                Ok(Some(why)) => {
+                    give_up.store(true, Ordering::Relaxed);
+                    return Some(why);
+                }
+                Err(e) => tracing::warn!(
+                    chain = self.chain_id,
+                    table = kind.as_str(),
+                    error = %e,
+                    "a private table's build can't read the change log; trying again"
+                ),
+            }
         }
-        Ok(true)
+    }
+
+    /// Brings a build's laid-out table to the index's head: reads again what the change log named
+    /// since the build began, pass after pass until one finds nothing new. Where the table then
+    /// follows the log from, or why it can't catch up.
+    async fn finish_build(
+        &self,
+        kind: TableKind,
+        table: &Arc<Table>,
+        progress: &Progress,
+        drain: &Arc<Mutex<Drain>>,
+    ) -> Result<std::result::Result<u64, &'static str>> {
+        match kind {
+            TableKind::Holdings => {
+                *self.state_query_owners.lock() = progress.state_owners.iter().map(|a| Address::from(*a)).collect();
+                self.save_state_owners()?;
+            }
+            TableKind::Accounts => {
+                // the scan read state past the index's head (a node ahead of it): what changed
+                // between is read again at the head
+                let head = self.head()?.0;
+                if let Some(first) = progress.first_block
+                    && first > head
+                {
+                    let source =
+                        self.source.clone().ok_or(Error::BadRequest("this chain's node can't list its accounts"))?;
+                    let d = drain.clone();
+                    blocking(move || {
+                        for n in head + 1..=first {
+                            match source.changed(n)? {
+                                Some(changed) => d.lock().append_changed(changed)?,
+                                None => return Err(Error::Failed(format!("block {n}'s account changes are pruned"))),
+                            }
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                }
+            }
+        }
+        loop {
+            let d = drain.clone();
+            let pass = blocking(move || {
+                let mut d = d.lock();
+                if let Some(why) = d.catch_up()? {
+                    return Ok(Err(why));
+                }
+                if d.kind == TableKind::Holdings {
+                    d.resolve_switched()?;
+                }
+                Ok(Ok((d.state.reread, d.len(CHANGED_LIST)?, d.follow())))
+            })
+            .await?;
+            let (mut at, end, follow) = match pass {
+                Ok(pass) => pass,
+                Err(why) => return Ok(Err(why)),
+            };
+            if at == end {
+                // nothing new: the table takes the index's head and follows the log from here
+                self.reread(kind, table, Vec::new(), follow).await?;
+                return Ok(Ok(follow.seq));
+            }
+            while at < end {
+                let max = ENTRIES_PER_UPDATE.min((end - at) as usize);
+                let d = drain.clone();
+                let entries = blocking(move || d.lock().read(CHANGED_LIST, at, max)).await?;
+                if self.reread(kind, table, entries, follow).await?.needs_larger {
+                    return Ok(Err(match kind {
+                        TableKind::Accounts => "a bucket outgrew the accounts table's layout",
+                        TableKind::Holdings => "a bucket outgrew the holdings table's layout",
+                    }));
+                }
+                at += max as u64;
+                let d = drain.clone();
+                blocking(move || d.lock().set_reread(at)).await?;
+            }
+        }
+    }
+
+    /// Reads `entries` (accounts, or owners) again into the table at the index's head, in one
+    /// update committed with `follow`.
+    async fn reread(
+        &self,
+        kind: TableKind,
+        table: &Arc<Table>,
+        entries: Vec<Address>,
+        follow: Follow,
+    ) -> Result<UpdateReport> {
+        match kind {
+            TableKind::Accounts => self.reread_accounts_at_head(table, entries.into_iter().collect(), follow).await,
+            TableKind::Holdings => self.write_holders(table, entries, follow).await,
+        }
     }
 
     /// Adds every account of the node's state after the build's cursor, saving progress every
-    /// `checkpoint_every` accounts; whether it got to the end (else shutdown came).
+    /// `checkpoint_every` accounts; whether it got to the end (else it stopped).
     async fn add_accounts(
         &self,
         builder: TableBuilder,
         progress: &mut Progress,
-        shutdown: &watch::Receiver<bool>,
+        drain: &Arc<Mutex<Drain>>,
+        stop: &Stop,
     ) -> Result<(TableBuilder, bool)> {
         let source = self.source.clone().ok_or(Error::BadRequest("this chain's node can't list its accounts"))?;
         let every = self.settings.checkpoint_every.max(1);
-        let stop = shutdown.clone();
+        let (stop, drain) = (stop.clone(), drain.clone());
         let p = std::mem::take(progress);
         let (builder, p, finished) = blocking(move || {
             let (mut builder, mut p) = (builder, p);
             // before reading, so a scan cut short still knows the oldest state it read
             let block = source.state_block()?;
+            if p.first_block.is_none() && block < p.head_start {
+                // the index is past the state the scan starts from: what changed between is read
+                // again once the table is laid out
+                let mut changed = BTreeSet::new();
+                for n in block + 1..=p.head_start {
+                    match source.changed(n)? {
+                        Some(addresses) => changed.extend(addresses),
+                        None => return Err(Error::Failed(format!("block {n}'s account changes are pruned"))),
+                    }
+                }
+                drain.lock().append_changed(changed)?;
+            }
             p.first_block = Some(p.first_block.map_or(block, |b| b.min(block)));
             builder.checkpoint(&p.encode())?;
             let mut failed = None;
@@ -627,7 +1039,7 @@ impl ChainTables {
                     Ok(())
                 })();
                 match added {
-                    Ok(()) => !*stop.borrow(),
+                    Ok(()) => !stop.now(),
                     Err(e) => {
                         failed = Some(e);
                         false
@@ -647,18 +1059,18 @@ impl ChainTables {
     }
 
     /// Adds every holder after the build's cursor, saving progress every `checkpoint_every`
-    /// owners; whether it got to the end (else shutdown came).
+    /// owners; whether it got to the end (else it stopped).
     async fn add_holdings(
         &self,
         mut builder: TableBuilder,
         progress: &mut Progress,
-        shutdown: &watch::Receiver<bool>,
+        stop: &Stop,
     ) -> Result<(TableBuilder, bool)> {
         let hot = self.store.hot();
         let every = self.settings.checkpoint_every.max(1);
         let mut since = 0;
         loop {
-            if *shutdown.borrow() {
+            if stop.now() {
                 builder.checkpoint(&progress.encode())?;
                 return Ok((builder, false));
             }
@@ -692,13 +1104,8 @@ impl ChainTables {
     }
 
     /// Lays a build's table out at the index's head (a resumed layout keeps its block); `None` if
-    /// shutdown came first.
-    async fn lay_out(
-        &self,
-        builder: TableBuilder,
-        progress: &Progress,
-        shutdown: &watch::Receiver<bool>,
-    ) -> Result<Option<Table>> {
+    /// it stopped first.
+    async fn lay_out(&self, builder: TableBuilder, progress: &Progress, stop: &Stop) -> Result<Option<Table>> {
         let head = self.head()?;
         let spec = LayoutSpec {
             epoch: now_millis(),
@@ -708,8 +1115,8 @@ impl ChainTables {
             block: (head.0, head.1.0),
         };
         let extra = progress.encode();
-        let stop = shutdown.clone();
-        blocking(move || builder.finish(&spec, &extra, &|| *stop.borrow())).await
+        let stop = stop.clone();
+        blocking(move || builder.finish(&spec, &extra, &|| stop.now())).await
     }
 
     /// Reads `dirty` accounts at the head, then writes them and the head into the table in one
@@ -751,6 +1158,17 @@ impl ChainTables {
             )
         })
         .await
+    }
+
+    /// [`Self::reread_accounts`] at the index's head, [waiting](Self::at_head) for the node to
+    /// have it.
+    async fn reread_accounts_at_head(
+        &self,
+        table: &Arc<Table>,
+        dirty: BTreeSet<Address>,
+        follow: Follow,
+    ) -> Result<UpdateReport> {
+        self.at_head(|head| self.reread_accounts(table, dirty.clone(), head, follow)).await
     }
 
     /// An owner's holdings as `megarpc_getHoldings` lists them (without the native balance), and
@@ -810,7 +1228,7 @@ impl ChainTables {
     /// stop the table from following the chain.
     async fn balance_of(&self, owner: Address, token: Address) -> Result<U256> {
         let data = balanceOfCall { owner }.abi_encode();
-        Ok(match self.caller.call(token, data.into(), BlockRef::IndexedHead).await? {
+        Ok(match self.call_at_head(token, data.into()).await? {
             CallOutcome::Success(out) => balanceOfCall::abi_decode_returns(&out).unwrap_or_default(),
             CallOutcome::Revert(_) => U256::ZERO,
         })
@@ -820,10 +1238,36 @@ impl ChainTables {
     /// an ERC-20's.
     async fn balance_of_id(&self, owner: Address, token: Address, id: U256) -> Result<U256> {
         let data = erc1155::balanceOfCall { owner, id }.abi_encode();
-        Ok(match self.caller.call(token, data.into(), BlockRef::IndexedHead).await? {
+        Ok(match self.call_at_head(token, data.into()).await? {
             CallOutcome::Success(out) => erc1155::balanceOfCall::abi_decode_returns(&out).unwrap_or_default(),
             CallOutcome::Revert(_) => U256::ZERO,
         })
+    }
+
+    /// Calls `token` at the index's head, [waiting](Self::at_head) for the node to have it.
+    async fn call_at_head(&self, token: Address, data: alloy_primitives::Bytes) -> Result<CallOutcome> {
+        self.at_head(|_| self.caller.call(token, data.clone(), BlockRef::IndexedHead)).await
+    }
+
+    /// Reads with `read` at the index's head (given it), again while the node says it hasn't the
+    /// state, for up to [`HEAD_WAIT`]: the index's head can be a block the node has just
+    /// reorganized away, until the index reverts it.
+    async fn at_head<T, E, F, Fut>(&self, mut read: F) -> Result<T>
+    where
+        F: FnMut((u64, B256)) -> Fut,
+        Fut: std::future::Future<Output = std::result::Result<T, E>>,
+        Error: From<E>,
+    {
+        let started = Instant::now();
+        loop {
+            let head = self.head()?;
+            match read(head).await.map_err(Error::from) {
+                Err(Error::Backend(BackendError::Unavailable(_))) if started.elapsed() < HEAD_WAIT => {
+                    tokio::time::sleep(POLL).await;
+                }
+                r => return r,
+            }
+        }
     }
 
     /// `owner`'s pages as the index has them now (none if it holds nothing), and whether the
@@ -885,34 +1329,6 @@ impl ChainTables {
         .await
     }
 
-    fn touched_path(&self, number: u64) -> PathBuf {
-        self.settings.dir.join("touched").join(number.to_string())
-    }
-
-    /// Keeps a block's changed accounts on disk, for when it's reverted.
-    fn remember(&self, number: u64, hash: B256, changed: &[Address]) -> Result<()> {
-        let path = self.touched_path(number);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| Error::Storage(e.to_string()))?;
-        }
-        let mut bytes = hash.to_vec();
-        for a in changed {
-            bytes.extend_from_slice(a.as_slice());
-        }
-        write_atomic(&path, &bytes)?;
-        if let Some(old) = number.checked_sub(REMEMBERED_BLOCKS) {
-            let _ = std::fs::remove_file(self.touched_path(old));
-        }
-        Ok(())
-    }
-
-    /// The accounts block `number` (with `hash`) changed, if remembered.
-    fn recall(&self, number: u64, hash: B256) -> Option<Vec<Address>> {
-        let bytes = std::fs::read(self.touched_path(number)).ok()?;
-        let (h, rest) = bytes.split_at_checked(32)?;
-        (h == hash.as_slice()).then(|| addresses(rest)).flatten()
-    }
-
     /// Applies change-log events to the accounts table; why it must be built again, if it must.
     async fn apply_accounts(
         &self,
@@ -930,32 +1346,31 @@ impl ChainTables {
                     blocks = true;
                     let s = source.clone();
                     let Some(changed) = blocking(move || s.changed(number).map_err(Error::from)).await? else {
-                        return Ok(Some("a block's account changes are pruned from the node"));
+                        return Ok(Some(PRUNED));
                     };
-                    self.remember(number, hash, &changed)?;
+                    remember(&self.settings.dir, number, hash, &changed)?;
                     reverted.retain(|n| *n != number);
                     dirty.extend(changed);
                 }
                 StoreEvent::Reverted { number, hash, .. } => {
                     blocks = true;
-                    match self.recall(number, hash) {
+                    match recall(&self.settings.dir, number, hash) {
                         Some(changed) => {
                             dirty.extend(changed);
                             reverted.push(number);
                         }
-                        None => return Ok(Some("a block was reverted whose account changes it doesn't know")),
+                        None => return Ok(Some(UNKNOWN_REVERT)),
                     }
                 }
-                StoreEvent::Corrected { .. } | StoreEvent::Reset => {}
+                StoreEvent::Corrected { .. } | StoreEvent::Reset | StoreEvent::Switched { .. } => {}
             }
         }
         if !blocks {
             return Ok(None);
         }
-        let head = self.head()?;
-        let report = self.reread_accounts(table, dirty, head, follow).await?;
+        let report = self.reread_accounts_at_head(table, dirty, follow).await?;
         for n in reverted {
-            let _ = std::fs::remove_file(self.touched_path(n));
+            let _ = std::fs::remove_file(touched_path(&self.settings.dir, n));
         }
         if report.needs_larger {
             return Ok(Some("a bucket outgrew the accounts table's layout"));
@@ -966,14 +1381,17 @@ impl ChainTables {
         Ok(None)
     }
 
-    /// Applies change-log events to the holdings table; why it must be built again, if it must.
+    /// Applies change-log events to the holdings table, which then follows from `to` (`from`
+    /// until the last of several updates); why it must be built again, if it must.
     async fn apply_holdings(
         &self,
         table: &Arc<Table>,
         events: Vec<StoreEvent>,
-        follow: Follow,
+        from: Follow,
+        to: Follow,
     ) -> Result<Option<&'static str>> {
         let mut dirty = BTreeSet::new();
+        let mut switched = BTreeSet::new();
         let mut blocks = 0u64;
         for event in events {
             match event {
@@ -982,8 +1400,13 @@ impl ChainTables {
                     dirty.extend(owners);
                 }
                 StoreEvent::Reverted { owners, .. } | StoreEvent::Corrected { owners } => dirty.extend(owners),
-                StoreEvent::Reset => return Ok(Some("holdings changed in ways only reading them all again finds")),
+                StoreEvent::Switched { tokens } => switched.extend(tokens),
+                StoreEvent::Reset => return Ok(Some(RESET)),
             }
+        }
+        if !switched.is_empty() {
+            let store = self.store.clone();
+            dirty.extend(blocking(move || Ok(store.hot().holders_of(&switched)?)).await?);
         }
         let refresh = {
             let mut since = self.blocks_since_refresh.lock();
@@ -998,9 +1421,31 @@ impl ChainTables {
         if refresh {
             dirty.extend(self.state_query_owners.lock().iter().copied());
         }
-        let mut pages = Vec::with_capacity(dirty.len());
+        let owners: Vec<Address> = dirty.into_iter().collect();
+        let chunks: Vec<&[Address]> =
+            if owners.is_empty() { vec![&[]] } else { owners.chunks(ENTRIES_PER_UPDATE).collect() };
+        let last = chunks.len() - 1;
+        for (i, chunk) in chunks.into_iter().enumerate() {
+            // a crash before the last update reads these events again
+            let follow = if i == last { to } else { from };
+            let report = self.write_holders(table, chunk.to_vec(), follow).await?;
+            if report.needs_larger {
+                return Ok(Some("a bucket outgrew the holdings table's layout"));
+            }
+            if report.relaid {
+                self.resign(TableKind::Holdings)?;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Reads `owners` again from the index and writes them, with the index's head, into the
+    /// holdings table in one update (committed with `follow`).
+    async fn write_holders(&self, table: &Arc<Table>, owners: Vec<Address>, follow: Follow) -> Result<UpdateReport> {
+        let owners: BTreeSet<Address> = owners.into_iter().collect();
+        let mut pages = Vec::with_capacity(owners.len());
         let mut owners_changed = false;
-        for owner in dirty {
+        for owner in owners {
             let (owner_pages, changed) = self.pages_of(owner).await?;
             owners_changed |= changed;
             pages.push((owner, owner_pages));
@@ -1009,14 +1454,7 @@ impl ChainTables {
             self.save_state_owners()?;
         }
         let head = self.head()?;
-        let report = self.write_owners(table, pages, head, follow).await?;
-        if report.needs_larger {
-            return Ok(Some("a bucket outgrew the holdings table's layout"));
-        }
-        if report.relaid {
-            self.resign(TableKind::Holdings)?;
-        }
-        Ok(None)
+        self.write_owners(table, pages, head, follow).await
     }
 
     /// Builds every enabled table afresh at the index's head and publishes it. ([`Self::run`]
@@ -1026,8 +1464,13 @@ impl ChainTables {
         let (_never, shutdown) = watch::channel(false);
         for kind in self.kinds().collect::<Vec<_>>() {
             TableBuilder::discard(&self.build_dir(kind));
-            let (table, _) = self.build(kind, &shutdown).await?.ok_or(Error::Internal("a build stopped unasked"))?;
-            self.publish(table)?;
+            match self.build(kind, &shutdown).await? {
+                Built::Done(table, _) => {
+                    self.publish(table)?;
+                }
+                Built::Stopped => return Err(Error::Internal("a build stopped unasked")),
+                Built::Stale(why) => return Err(Error::Failed(why.to_owned())),
+            }
         }
         Ok(())
     }
@@ -1040,7 +1483,7 @@ impl ChainTables {
             let table = self.table(kind).ok_or(Error::NotReady)?;
             let rebuild = match kind {
                 TableKind::Accounts => self.apply_accounts(&table, events.clone(), follow).await?,
-                TableKind::Holdings => self.apply_holdings(&table, events.clone(), follow).await?,
+                TableKind::Holdings => self.apply_holdings(&table, events.clone(), follow, follow).await?,
             };
             if rebuild.is_some() {
                 return Ok(false);
@@ -1089,6 +1532,52 @@ mod tests {
                 _ => CallOutcome::Success(Bytes::from_static(&[1])),
             })
         }
+    }
+
+    /// Fails its first `failing` calls as a node does at a block it has reorganized away, then
+    /// answers 7.
+    struct Reorged {
+        failing: Mutex<u32>,
+    }
+
+    #[async_trait::async_trait]
+    impl ContractCaller for Reorged {
+        async fn call(
+            &self,
+            _to: Address,
+            _data: Bytes,
+            _at: BlockRef,
+        ) -> std::result::Result<CallOutcome, BackendError> {
+            let mut failing = self.failing.lock();
+            if *failing > 0 {
+                *failing -= 1;
+                return Err(BackendError::Unavailable("state at block 1: no state found for block 0x01".into()));
+            }
+            Ok(CallOutcome::Success(U256::from(7).to_be_bytes::<32>().to_vec().into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_at_a_head_the_node_reorganized_away_waits_for_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let chain = ChainId::evm(1);
+        let store = Arc::new(ChainStore::open(chain, dir.path().join("hot"), dir.path().join("cold.db"), 8).unwrap());
+        let block = IndexedBlock { chain_id: chain, number: 1, ..Default::default() };
+        let state = SyncState { chain_id: chain, last_block: 1, ..Default::default() };
+        store.apply(std::slice::from_ref(&block), &state, 0).unwrap();
+        let keys = crate::keys::ServerKeys::load_or_create(&dir.path().join("keys"), 86_400, 1).unwrap();
+        let settings = TableSettings {
+            accounts: false,
+            holdings: true,
+            max_bins_log2: 5,
+            stash_bytes: 4096,
+            dir: dir.path().join("tables"),
+            checkpoint_every: CHECKPOINT_EVERY,
+        };
+        let caller = Arc::new(Reorged { failing: Mutex::new(3) });
+        let tables = ChainTables::new(1, settings, store, None, caller.clone(), keys.signer.clone());
+        assert_eq!(tables.balance_of(OWNER, ITEMS).await.unwrap(), U256::from(7));
+        assert_eq!(*caller.failing.lock(), 0);
     }
 
     #[tokio::test]

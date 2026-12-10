@@ -33,8 +33,8 @@ pub enum BalanceSource {
 /// What applying blocks noticed beyond the writes themselves.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ApplyReport {
-    /// ERC-20s and ERC-1155s a log-derived balance of which went negative in
-    /// these blocks, switched to [`BalanceSource::StateQuery`].
+    /// ERC-20s and ERC-1155s these blocks switched to [`BalanceSource::StateQuery`]: a
+    /// log-derived balance of theirs went negative.
     pub switched_to_state_query: BTreeSet<Address>,
 }
 
@@ -60,8 +60,12 @@ pub enum StoreEvent {
     Reverted { number: u64, hash: B256, owners: Vec<Address> },
     /// Holdings were corrected outside any block.
     Corrected { owners: Vec<Address> },
-    /// Holdings changed in ways a follower can't track owner by owner: read them all again.
+    /// Holdings changed in ways a follower can't track owner by owner (a seed): read them all
+    /// again.
     Reset,
+    /// Tokens whose balances are answered from elsewhere from now on (from state, as a token that
+    /// moves them without events is): every holder of them may read differently.
+    Switched { tokens: Vec<Address> },
 }
 
 /// Events kept for followers that fall behind or restart: more blocks than a minimal node keeps
@@ -179,8 +183,9 @@ impl HotStore {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_log_capacity(&mut self, capacity: u64) {
+    /// Keeps only the newest `capacity` events from the next commit on (for tests).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_log_capacity(&mut self, capacity: u64) {
         self.log_capacity = capacity;
     }
 
@@ -556,13 +561,48 @@ impl HotStore {
     }
 
     pub fn set_balance_source(&self, token: Address, source: BalanceSource) -> Result<()> {
+        if self.balance_source(token)? == source {
+            return Ok(());
+        }
         let key = keys::balance_source(self.chain_id, token);
         let mut w = Writer::new(&self.db);
         match source {
             BalanceSource::Logs => w.delete(key),
             BalanceSource::StateQuery => w.put(key, vec![1]),
         }
-        self.commit(w, &[StoreEvent::Reset])
+        self.commit(w, &[StoreEvent::Switched { tokens: vec![token] }])
+    }
+
+    /// The owners listing any of `tokens` (an ERC-20 balance, or an ERC-1155 position): a scan of
+    /// every listed holding, for when those tokens' holders must all be read again.
+    pub fn holders_of(&self, tokens: &BTreeSet<Address>) -> Result<BTreeSet<Address>> {
+        let mut holders = BTreeSet::new();
+        if tokens.is_empty() {
+            return Ok(holders);
+        }
+        for prefix in [keys::PREFIX_TOKEN_LIST, keys::PREFIX_ERC1155_LIST] {
+            let kind = keys::kind_prefix(prefix, self.chain_id);
+            let mut opts = ReadOptions::default();
+            // a pass over every holding: keep it out of the block cache
+            opts.fill_cache(false);
+            if let Some(upper) = keys::prefix_upper_bound(&kind) {
+                opts.set_iterate_upper_bound(upper);
+            }
+            let mut it = self.db.raw_iterator_opt(opts);
+            it.seek(&kind);
+            while let Some(key) = it.key() {
+                // the owner, then the token
+                if let Some(rest) = key.get(kind.len()..)
+                    && let (Some(owner), Some(token)) = (rest.get(..20), rest.get(20..40))
+                    && tokens.contains(&Address::from_slice(token))
+                {
+                    holders.insert(Address::from_slice(owner));
+                }
+                it.next();
+            }
+            it.status()?;
+        }
+        Ok(holders)
     }
 
     /// A chain family's own value under `key` (data its node records alongside the index).
@@ -671,7 +711,7 @@ impl HotStore {
             .collect();
         if !report.switched_to_state_query.is_empty() {
             // every holder of those tokens now answers from state
-            events.push(StoreEvent::Reset);
+            events.push(StoreEvent::Switched { tokens: report.switched_to_state_query.iter().copied().collect() });
         }
         self.commit(w, &events)?;
         if prune_revert_below > floor {
@@ -751,7 +791,7 @@ impl HotStore {
                 for step in &steps {
                     balance = balance.wrapping_add(*step);
                     if balance.is_negative() {
-                        self.answer_from_state(w, token, report);
+                        self.answer_from_state(w, token, report)?;
                         break;
                     }
                 }
@@ -773,11 +813,15 @@ impl HotStore {
     }
 
     /// Answers `token`'s balances from state from now on: some went negative, so it moves them
-    /// without events.
-    fn answer_from_state(&self, w: &mut Writer<'_>, token: Address, report: &mut ApplyReport) {
-        if report.switched_to_state_query.insert(token) {
-            w.put(keys::balance_source(self.chain_id, token), vec![1]);
+    /// without events. Reported only when it switches: a token answered from state already keeps
+    /// negative running totals as it goes on moving.
+    fn answer_from_state(&self, w: &mut Writer<'_>, token: Address, report: &mut ApplyReport) -> Result<()> {
+        let key = keys::balance_source(self.chain_id, token);
+        if w.get(&key)?.as_deref() != Some(&[1]) {
+            w.put(key, vec![1]);
+            report.switched_to_state_query.insert(token);
         }
+        Ok(())
     }
 
     fn apply_deltas(&self, w: &mut Writer<'_>, deltas: &[BalanceDelta], report: &mut ApplyReport) -> Result<()> {
@@ -806,7 +850,7 @@ impl HotStore {
                         // restores it, and answer from state from now on.
                         w.put(key, codec::encode_balance(balance));
                         w.delete(list);
-                        self.answer_from_state(w, d.token_address, report);
+                        self.answer_from_state(w, d.token_address, report)?;
                     } else {
                         w.put(key, codec::encode_balance(balance));
                         w.put(list, vec![1]);
@@ -845,7 +889,7 @@ impl HotStore {
                         w.put(key, codec::encode_balance(balance));
                         w.put(list, vec![1]);
                         if balance.is_negative() {
-                            self.answer_from_state(w, d.token_address, report);
+                            self.answer_from_state(w, d.token_address, report)?;
                         }
                     }
                 }

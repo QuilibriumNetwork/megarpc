@@ -21,6 +21,11 @@ serde_json.workspace = true
 wasm-bindgen = "0.2.108"
 wasm-bindgen-futures = "0.4.58"
 
+# The KEM's crate turns on `rand`'s OS randomness, which on wasm32 must come from the browser
+# (or Node). The client's own randomness comes from the platform, not from it.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
+
 # Rust's wasm32 output uses post-MVP features the optimizer must be told about.
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = ["-O", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-sign-ext", "--enable-mutable-globals", "--enable-reference-types", "--enable-multivalue"]
