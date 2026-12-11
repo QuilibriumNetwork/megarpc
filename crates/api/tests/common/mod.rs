@@ -59,7 +59,7 @@ impl ChainBackend for FakeBackend {
     }
 
     fn health(&self) -> ChainHealth {
-        ChainHealth { healthy: true, detail: String::new() }
+        ChainHealth { healthy: true, detail: format!("indexed {}", self.head) }
     }
 
     /// The inscription whose txid is all 0x99 says "hello".

@@ -95,6 +95,7 @@ async fn megarpc_methods_take_object_or_array_params() {
 
     let r = rpc("megarpc_listChains", json!([])).await;
     assert_eq!(r["result"][0]["adapter"], "ethereum");
+    assert_eq!(r["result"][0]["healthDetail"], "indexed 3");
 }
 
 #[tokio::test]

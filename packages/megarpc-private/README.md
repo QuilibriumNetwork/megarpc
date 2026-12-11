@@ -4,12 +4,19 @@ Private queries to megarpc, as an EIP-1193 provider and a viem transport.
 
 - **Balances, nonces and token holdings** (`eth_getBalance` and `eth_getTransactionCount` at
   `latest`/`safe`/`finalized`, `megarpc_getBalance`, `megarpc_getTokens`, `megarpc_getNFTs`,
-  `megarpc_getHoldings`, and `eth_call` of an ERC-20 `balanceOf` the holdings list) are read by
+  `megarpc_getHoldings`, and `eth_call` of ERC-20 and ERC-721 `balanceOf`, ERC-1155
+  `balanceOf(owner, id)` and `ownerOf` when the holdings list the contract or item) are read by
   PIR: megarpc answers without learning which address was asked about, only a bucket of them.
+  Holdings come with each token's name, symbol and decimals, and each NFT's `tokenUri`, so
+  showing them needs no second request to megarpc. Fetch what a `tokenUri` points to over the
+  anonymous network too: its host learns that someone looked at that item, and an item has one
+  owner.
 - **Everything else** (calls, gas estimates, sends, receipts, logs) is sent to megarpc in the
   clear, each request with an anonymous token: megarpc sees the request, not who sent it.
 - **Public data** (`eth_chainId`, `eth_blockNumber`, `net_version`, `megarpc_listChains`) needs no
   token.
+- **The provider's own status** (`megarpc_privateStatus`, or `provider.status(address?)`) is
+  answered locally: nothing is sent and nothing spent.
 
 All of this assumes the transport is an **anonymous network** (Quilibrium's onion routing), so
 megarpc can't tell who asks or which requests come from the same wallet. `directHttp` hides
@@ -44,6 +51,12 @@ With ethers: `new BrowserProvider(provider)`.
 
 Keep `provider.exportState()` (registrations, tokens and their secrets) between sessions, as a
 secret, and pass it back as `state`.
+
+To show whether private queries can go out yet, ask `provider.status(address)`: tokens ready and
+waiting, `readyBy` (when waiting tokens become usable at the latest, in unix seconds), and for the
+address whether it's registered (its lookups spend no token) and `canQuery`. It reads only the
+provider's own state, so it sends nothing and spends nothing. A fresh provider's first tokens are
+usable once megarpc's issuance epoch closes (10 minutes by default) and a refill proves them.
 
 ## Build and try it
 

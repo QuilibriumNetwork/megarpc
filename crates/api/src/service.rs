@@ -83,6 +83,8 @@ pub struct ChainInfo {
     pub name: String,
     pub adapter: String,
     pub is_healthy: bool,
+    /// Why the chain is or isn't healthy: what it's stuck on, or how far it has indexed.
+    pub health_detail: String,
     pub last_block: u64,
     pub is_syncing: bool,
 }
@@ -283,13 +285,15 @@ impl QueryService {
             .values()
             .map(|c| {
                 let state = c.sync_state()?;
+                let health = c.backend.health();
                 Ok(ChainInfo {
                     chain_id: c.chain_id,
                     name: c.name.clone(),
                     adapter: c.family.clone(),
                     // The backend knows whether its index is current: an
                     // idle chain whose node has produced nothing new is fine.
-                    is_healthy: c.backend.health().healthy,
+                    is_healthy: health.healthy,
+                    health_detail: health.detail,
                     last_block: state.as_ref().map_or(0, |s| s.last_block),
                     is_syncing: state.as_ref().is_some_and(|s| s.is_syncing),
                 })

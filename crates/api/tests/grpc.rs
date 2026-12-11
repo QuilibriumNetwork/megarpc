@@ -111,7 +111,7 @@ async fn sync_status_and_chains() {
         .unwrap_err();
     assert_eq!(err.code(), Code::NotFound);
     let r = api.list_chains(Request::new(pb::ListChainsRequest {})).await.unwrap().into_inner();
-    assert_eq!(r.chains[0].name, "Ethereum");
+    assert_eq!((r.chains[0].name.as_str(), r.chains[0].health_detail.as_str()), ("Ethereum", "indexed 3"));
 }
 
 #[tokio::test]

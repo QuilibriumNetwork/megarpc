@@ -10,9 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use alloy_primitives::B256;
 use eyre::{Result, WrapErr, eyre};
 use helios_consensus_core::consensus_spec::{ConsensusSpec, MainnetConsensusSpec};
-use helios_consensus_core::types::{LightClientHeader, LightClientStore};
+use helios_consensus_core::types::{GenericUpdate, LightClientHeader, LightClientStore};
 use helios_consensus_core::{
-    apply_bootstrap, apply_finality_update, apply_update, calc_sync_period, verify_bootstrap, verify_finality_update,
+    apply_bootstrap, apply_generic_update, apply_update, calc_sync_period, verify_bootstrap, verify_generic_update,
     verify_update,
 };
 use tokio::sync::watch;
@@ -118,39 +118,55 @@ impl<S: ConsensusSpec> LightClient<S> {
         self.advance().await
     }
 
-    /// Applies the newest finality update, and the next sync committee
-    /// once it's known.
+    /// Applies the newest finality update, then the newest optimistic update
+    /// (the head), then the next sync committee once it's known. Each is
+    /// applied even when another fails.
     pub async fn advance(&mut self) -> Result<()> {
-        let update = self.api.finality_update::<S>().await.wrap_err("fetching finality update")?;
-        verify_finality_update(
-            &update,
-            self.current_slot(),
-            &self.store,
-            self.network.genesis_root,
-            &self.network.forks,
-        )
-        .wrap_err("verifying finality update")?;
-        apply_finality_update(&mut self.store, &update);
-
-        if self.store.next_sync_committee.is_none() {
-            let period = calc_sync_period::<S>(self.store.finalized_header.beacon().slot);
-            if let Some(update) = self
-                .api
-                .updates::<S>(period, 1)
-                .await?
-                .iter()
-                .find(|update| calc_sync_period::<S>(update.attested_header().beacon().slot) == period)
-                && verify_update(
-                    update,
+        let (finality, optimistic) = tokio::join!(self.api.finality_update::<S>(), self.api.optimistic_update::<S>());
+        let updates = [
+            ("finality update", finality.map(|update| GenericUpdate::from(&update))),
+            ("optimistic update", optimistic.map(|update| GenericUpdate::from(&update))),
+        ];
+        let mut errors = Vec::new();
+        for (what, update) in updates {
+            let applied = update.wrap_err_with(|| format!("fetching {what}")).and_then(|update| {
+                verify_generic_update(
+                    &update,
                     self.current_slot(),
                     &self.store,
                     self.network.genesis_root,
                     &self.network.forks,
                 )
+                .wrap_err_with(|| format!("verifying {what}"))?;
+                apply_generic_update(&mut self.store, &update);
+                Ok(())
+            });
+            errors.extend(applied.err());
+        }
+        errors.extend(self.learn_next_committee().await.err());
+        if errors.is_empty() {
+            return Ok(());
+        }
+        Err(eyre!("{}", errors.iter().map(|e| format!("{e:#}")).collect::<Vec<_>>().join("; ")))
+    }
+
+    /// Fetches the next sync committee if the store doesn't know it yet.
+    async fn learn_next_committee(&mut self) -> Result<()> {
+        if self.store.next_sync_committee.is_some() {
+            return Ok(());
+        }
+        let period = calc_sync_period::<S>(self.store.finalized_header.beacon().slot);
+        if let Some(update) = self
+            .api
+            .updates::<S>(period, 1)
+            .await
+            .wrap_err("fetching the next sync committee")?
+            .iter()
+            .find(|update| calc_sync_period::<S>(update.attested_header().beacon().slot) == period)
+            && verify_update(update, self.current_slot(), &self.store, self.network.genesis_root, &self.network.forks)
                 .is_ok()
-            {
-                apply_update(&mut self.store, update);
-            }
+        {
+            apply_update(&mut self.store, update);
         }
         Ok(())
     }
@@ -274,7 +290,99 @@ pub fn follow<S: ConsensusSpec>(network: Network, api: BeaconApi, checkpoints: C
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    use helios_consensus_core::types::Bootstrap;
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
+
+    const FINALITY: &str = "/eth/v1/beacon/light_client/finality_update";
+    const OPTIMISTIC: &str = "/eth/v1/beacon/light_client/optimistic_update";
+
+    /// Canned beacon API answers (status and body) by path.
+    type Answers = Arc<Mutex<HashMap<&'static str, (u16, String)>>>;
+
+    /// A beacon API giving `answers`, and 404 for any other path.
+    async fn beacon_api(answers: Answers) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let answers = answers.clone();
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut buf = [0; 1024];
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match socket.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => request.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&request);
+                    let target = request.split(' ').nth(1).unwrap_or_default();
+                    let path = target.split('?').next().unwrap_or_default();
+                    let (status, body) = answers.lock().unwrap().get(path).cloned().unwrap_or((404, String::new()));
+                    let response = format!(
+                        "HTTP/1.1 {status} -\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+        url
+    }
+
+    /// The slot of the beacon block an update's sync committee signed.
+    fn attested_slot(update: &str) -> u64 {
+        let update: Value = serde_json::from_str(update).unwrap();
+        update["data"]["attested_header"]["beacon"]["slot"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// Mainnet data recorded from lodestar-mainnet.chainsafe.io: a bootstrap at the finalized slot
+    /// 15839104, that endpoint's finality update, then its optimistic updates a few slots later.
+    #[tokio::test]
+    async fn the_head_follows_optimistic_updates() {
+        let finality = include_str!("../testdata/mainnet-finality-update.json");
+        let first = include_str!("../testdata/mainnet-optimistic-update-1.json");
+        let second = include_str!("../testdata/mainnet-optimistic-update-2.json");
+        let mut bootstrap: Value = serde_json::from_str(include_str!("../testdata/mainnet-bootstrap.json")).unwrap();
+        let bootstrap: Bootstrap<MainnetConsensusSpec> = serde_json::from_value(bootstrap["data"].take()).unwrap();
+        let answers = Answers::default();
+        answers.lock().unwrap().extend([
+            (FINALITY, (200, finality.to_owned())),
+            (OPTIMISTIC, (200, first.to_owned())),
+            ("/eth/v1/beacon/light_client/updates", (200, "[]".to_owned())),
+        ]);
+        let api = BeaconApi::new([beacon_api(answers.clone()).await]);
+        let mut client = LightClient::<MainnetConsensusSpec>::new(Network::mainnet(), api);
+        apply_bootstrap(&mut client.store, &bootstrap);
+
+        // The finality update's attested block is older than the optimistic update's: the head is
+        // the newer one.
+        assert!(attested_slot(finality) < attested_slot(first));
+        client.advance().await.unwrap();
+        let heads = client.heads().unwrap();
+        assert_eq!(heads.head_slot, attested_slot(first));
+        assert_eq!(heads.finalized_slot, bootstrap.header().beacon().slot);
+
+        // A head the sync committee didn't sign is refused.
+        let mut forged: Value = serde_json::from_str(second).unwrap();
+        forged["data"]["attested_header"]["beacon"]["state_root"] = json!(B256::repeat_byte(1).to_string());
+        answers.lock().unwrap().insert(OPTIMISTIC, (200, forged.to_string()));
+        let error = format!("{:#}", client.advance().await.unwrap_err());
+        assert!(error.contains("verifying optimistic update"), "{error}");
+        assert_eq!(client.heads().unwrap().head_slot, attested_slot(first));
+
+        // The head moves on while the finality update can't be had.
+        answers.lock().unwrap().extend([(FINALITY, (503, String::new())), (OPTIMISTIC, (200, second.to_owned()))]);
+        let error = format!("{:#}", client.advance().await.unwrap_err());
+        assert!(error.contains("fetching finality update"), "{error}");
+        assert_eq!(client.heads().unwrap().head_slot, attested_slot(second));
+    }
 
     #[test]
     fn checkpoints_prefer_the_saved_one() {

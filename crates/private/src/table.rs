@@ -63,8 +63,9 @@ const JOURNAL: &str = "journal";
 /// A build directory's state and spilled entries.
 const BUILD_STATE: &str = "state";
 const SPILL: &str = "spill";
-/// The format of manifests, journals and build states.
-const FORMAT: u8 = 1;
+/// The format of manifests, journals and build states (1: manifests without their records'
+/// layout, read as [`TableKind::records`] 1).
+const FORMAT: u8 = 2;
 /// Threads writing and syncing bucket files at once when an update commits.
 const SYNC_THREADS: usize = 8;
 
@@ -75,7 +76,11 @@ fn io(e: std::io::Error) -> Error {
 /// `value` with a format byte before it and a SHA-256 checksum after, so a damaged file is told
 /// from a whole one.
 fn encode_checked<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    let mut out = vec![FORMAT];
+    encode_as(FORMAT, value)
+}
+
+fn encode_as<T: Serialize>(format: u8, value: &T) -> Result<Vec<u8>> {
+    let mut out = vec![format];
     out.extend(postcard::to_stdvec(value).map_err(|e| Error::Storage(format!("encoding: {e}")))?);
     let sum = Sha256::digest(&out);
     out.extend_from_slice(&sum);
@@ -83,6 +88,14 @@ fn encode_checked<T: Serialize>(value: &T) -> Result<Vec<u8>> {
 }
 
 fn decode_checked<T: DeserializeOwned>(bytes: &[u8], what: &str) -> Result<T> {
+    match checked_body(bytes, what)? {
+        (FORMAT, rest) => decode_body(rest, what),
+        (v, _) => Err(Error::Storage(format!("{what}: unknown format {v}"))),
+    }
+}
+
+/// A checksummed file's format byte and what follows it.
+fn checked_body<'a>(bytes: &'a [u8], what: &str) -> Result<(u8, &'a [u8])> {
     let Some(split) = bytes.len().checked_sub(32).filter(|&n| n > 0) else {
         return Err(Error::Storage(format!("{what} is truncated")));
     };
@@ -90,10 +103,27 @@ fn decode_checked<T: DeserializeOwned>(bytes: &[u8], what: &str) -> Result<T> {
     if Sha256::digest(body)[..] != *sum {
         return Err(Error::Storage(format!("{what} fails its checksum")));
     }
-    match body.split_first() {
-        Some((&FORMAT, rest)) => postcard::from_bytes(rest).map_err(|e| Error::Storage(format!("{what}: {e}"))),
-        Some((v, _)) => Err(Error::Storage(format!("{what}: unknown format {v}"))),
-        None => Err(Error::Storage(format!("{what} is empty"))),
+    Ok((body[0], &body[1..]))
+}
+
+fn decode_body<T: DeserializeOwned>(body: &[u8], what: &str) -> Result<T> {
+    postcard::from_bytes(body).map_err(|e| Error::Storage(format!("{what}: {e}")))
+}
+
+/// A manifest, of this format or the one before (whose records were laid out as 1).
+fn decode_manifest(bytes: &[u8], what: &str) -> Result<Manifest> {
+    match checked_body(bytes, what)? {
+        (FORMAT, rest) => decode_body(rest, what),
+        (1, rest) => Ok(decode_body::<ManifestBefore>(rest, what)?.into()),
+        (v, _) => Err(Error::Storage(format!("{what}: unknown format {v}"))),
+    }
+}
+
+/// A journal, of this format or the one before (the same but for its manifest).
+fn decode_journal(bytes: &[u8], what: &str) -> Result<Journal> {
+    match checked_body(bytes, what)? {
+        (FORMAT | 1, rest) => decode_body(rest, what),
+        (v, _) => Err(Error::Storage(format!("{what}: unknown format {v}"))),
     }
 }
 
@@ -331,6 +361,66 @@ struct Manifest {
     states: Vec<BucketState>,
     /// Where the table's follower is, its own encoding.
     follower: Vec<u8>,
+    /// How its records are laid out.
+    records: u8,
+}
+
+/// A manifest as format 1 wrote it.
+#[derive(Serialize, Deserialize)]
+struct ManifestBefore {
+    kind: TableKind,
+    chain_id: u64,
+    epoch: u64,
+    buckets: u32,
+    pir: Vec<u8>,
+    stash_bytes: u32,
+    seed: [u8; 32],
+    block: (u64, [u8; 32]),
+    states: Vec<BucketState>,
+    follower: Vec<u8>,
+}
+
+/// How many buckets the table in `dir` has, from its manifest.
+pub fn manifest_buckets(dir: &Path) -> Result<u32> {
+    Ok(decode_manifest(&std::fs::read(dir.join(MANIFEST)).map_err(io)?, "a table's manifest")?.buckets)
+}
+
+/// Writes the manifest in `dir` again as format 1 wrote it, without its records' layout: a table
+/// laid out before tables recorded it.
+#[cfg(any(test, feature = "testing"))]
+pub fn write_manifest_as_before(dir: &Path) -> Result<()> {
+    let m = decode_manifest(&std::fs::read(dir.join(MANIFEST)).map_err(io)?, "a table's manifest")?;
+    let before = ManifestBefore {
+        kind: m.kind,
+        chain_id: m.chain_id,
+        epoch: m.epoch,
+        buckets: m.buckets,
+        pir: m.pir,
+        stash_bytes: m.stash_bytes,
+        seed: m.seed,
+        block: m.block,
+        states: m.states,
+        follower: m.follower,
+    };
+    write_atomic(&dir.join(MANIFEST), &encode_as(1, &before)?)
+}
+
+impl From<ManifestBefore> for Manifest {
+    fn from(m: ManifestBefore) -> Self {
+        Self {
+            kind: m.kind,
+            chain_id: m.chain_id,
+            epoch: m.epoch,
+            buckets: m.buckets,
+            pir: m.pir,
+            stash_bytes: m.stash_bytes,
+            seed: m.seed,
+            block: m.block,
+            states: m.states,
+            follower: m.follower,
+            records: 1,
+        }
+    }
 }
 
 /// A record an update writes.
@@ -358,7 +448,7 @@ struct Journal {
 /// committing an update finishes with, and what opening a table does with a journal it finds.
 /// Writing it twice changes nothing.
 fn finish_journal(dir: &Path, journal: &Journal) -> Result<()> {
-    let manifest: Manifest = decode_checked(&journal.manifest, "a journal's manifest")?;
+    let manifest = decode_manifest(&journal.manifest, "a journal's manifest")?;
     let shape = Shape::from_header(manifest.buckets, &manifest.pir)?;
     let mut by_file: BTreeMap<(u32, u32), Vec<&RecordWrite>> = BTreeMap::new();
     for w in &journal.writes {
@@ -409,6 +499,8 @@ pub struct TableSpec {
     pub stash_bytes: usize,
     /// What bins are salted with.
     pub seed: [u8; 32],
+    /// How its records are laid out.
+    pub records: u8,
 }
 
 /// An update's record writes, held until it commits.
@@ -426,6 +518,8 @@ pub struct Table {
     pub kind: TableKind,
     pub chain_id: u64,
     pub epoch: u64,
+    /// How its records are laid out ([`TableKind::records`] when it was built).
+    pub records: u8,
     shape: Shape,
     seed: [u8; 32],
     stash_bytes: usize,
@@ -552,6 +646,7 @@ impl Table {
             kind: spec.kind,
             chain_id: spec.chain_id,
             epoch: spec.epoch,
+            records: spec.records,
             shape: spec.shape,
             seed: spec.seed,
             stash_bytes: spec.stash_bytes,
@@ -570,11 +665,11 @@ impl Table {
     /// [`Self::seal`].
     pub fn open(dir: &Path) -> Result<(Self, Vec<u8>)> {
         match std::fs::read(dir.join(JOURNAL)) {
-            Ok(bytes) => finish_journal(dir, &decode_checked::<Journal>(&bytes, "a table's journal")?)?,
+            Ok(bytes) => finish_journal(dir, &decode_journal(&bytes, "a table's journal")?)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(io(e)),
         }
-        let manifest: Manifest = decode_checked(&std::fs::read(dir.join(MANIFEST)).map_err(io)?, "a table's manifest")?;
+        let manifest = decode_manifest(&std::fs::read(dir.join(MANIFEST)).map_err(io)?, "a table's manifest")?;
         let spec = TableSpec {
             kind: manifest.kind,
             chain_id: manifest.chain_id,
@@ -582,6 +677,7 @@ impl Table {
             shape: Shape::from_header(manifest.buckets, &manifest.pir)?,
             stash_bytes: manifest.stash_bytes as usize,
             seed: manifest.seed,
+            records: manifest.records,
         };
         let table = Self::from_states(&spec, dir, manifest.states, manifest.block)?;
         // anything else is left from an update that never committed (a journal being written, a
@@ -623,6 +719,7 @@ impl Table {
             shape: self.shape,
             stash_bytes: self.stash_bytes,
             seed: self.seed,
+            records: self.records,
         }
     }
 
@@ -651,6 +748,7 @@ impl Table {
             seed: self.seed,
             generations: self.buckets.iter().map(|b| b.read().generation).collect(),
             stash_bytes: self.stash_bytes as u32,
+            records: self.records,
         }
     }
 
@@ -666,6 +764,7 @@ impl Table {
             block: self.block(),
             states: self.buckets.iter().map(|b| b.read().state()).collect(),
             follower: follower.to_vec(),
+            records: self.records,
         }
     }
 
@@ -1251,6 +1350,7 @@ impl TableBuilder {
             shape,
             stash_bytes: l.stash_bytes as usize,
             seed: l.seed,
+            records: self.kind.records(),
         };
         let dir = self.table_dir(l.epoch);
         let (groups, per_group, buckets) = (l.groups as usize, l.per_group as usize, shape.buckets());
@@ -1507,6 +1607,23 @@ mod tests {
         // only the buckets' current files are left
         let files = std::fs::read_dir(&path).unwrap().count();
         assert_eq!(files, table.shape().buckets() + 1, "buckets and the manifest");
+    }
+
+    #[test]
+    fn a_table_laid_out_before_its_records_were_recorded_opens_as_layout_1() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = build(dir.path(), &entries(50, 60), 4, TableKind::Holdings);
+        assert_eq!(
+            (table.records, table.params().records),
+            (TableKind::Holdings.records(), TableKind::Holdings.records())
+        );
+        let (path, root) = (table.dir().to_owned(), table.root_body());
+        drop(table);
+        write_manifest_as_before(&path).unwrap();
+
+        let (table, _) = Table::open(&path).unwrap();
+        assert_eq!((table.records, table.params().records), (1, 1));
+        assert_eq!(table.root_body(), root, "the same contents");
     }
 
     #[test]

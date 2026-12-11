@@ -42,6 +42,37 @@ pub struct PrivateClientConfig {
     pub one_shot: bool,
 }
 
+/// What the client can do now, from its own state: finding out sends nothing and spends nothing.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PrivateStatus {
+    /// Tokens proved and ready to spend.
+    pub tokens_ready: u32,
+    /// Tokens issued whose epoch hasn't closed.
+    pub tokens_waiting: u32,
+    pub pool_target: u32,
+    /// When the first waiting tokens' epoch closes at the latest (unix seconds): the first refill
+    /// after it makes them ready. None if none are waiting.
+    pub ready_by: Option<u64>,
+    /// The address asked about, if one was.
+    pub address: Option<AddressStatus>,
+}
+
+/// Whether a private lookup for one address can go out now.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AddressStatus {
+    pub address: String,
+    /// Registered, unexpired and with lookups left: its lookups spend no token. A new layout of
+    /// megarpc's tables, or holdings outgrowing the pages registered, still take a new
+    /// registration.
+    pub registered: bool,
+    /// Lookups the registration has left, if registered and known.
+    pub lookups_left: Option<u64>,
+    /// When the registration ends (unix seconds), if registered.
+    pub expires_at: Option<u64>,
+    /// Registered, or a token is ready to register it with (and the transport is allowed).
+    pub can_query: bool,
+}
+
 /// Why a request failed.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum PrivateError {
@@ -151,16 +182,17 @@ impl PrivateClient {
         let params = if params_json.trim().is_empty() {
             serde_json::Value::Array(Vec::new())
         } else {
-            serde_json::from_str(&params_json)
-                .map_err(|e| PrivateError::Rpc { code: -32602, reason: e.to_string(), data_json: None })?
+            serde_json::from_str(&params_json).map_err(|e| PrivateError::Rpc {
+                code: -32602,
+                reason: e.to_string(),
+                data_json: None,
+            })?
         };
         match self.inner.request(&method, params).await {
             Ok(result) => Ok(result.to_string()),
-            Err(e) => Err(PrivateError::Rpc {
-                code: e.code,
-                reason: e.message,
-                data_json: e.data.map(|d| d.to_string()),
-            }),
+            Err(e) => {
+                Err(PrivateError::Rpc { code: e.code, reason: e.message, data_json: e.data.map(|d| d.to_string()) })
+            }
         }
     }
 
@@ -178,6 +210,30 @@ impl PrivateClient {
 
     pub fn tokens_ready(&self) -> u32 {
         self.inner.tokens_ready() as u32
+    }
+
+    /// What the client can do now, and with `address` whether a private lookup for it can go
+    /// out: from its own state, so finding out sends nothing and spends nothing (the same as the
+    /// `megarpc_privateStatus` method).
+    pub fn status(&self, address: Option<String>) -> Result<PrivateStatus, PrivateError> {
+        let s = self.inner.status_of(address.as_deref()).map_err(|e| PrivateError::Rpc {
+            code: e.code,
+            reason: e.message,
+            data_json: e.data.map(|d| d.to_string()),
+        })?;
+        Ok(PrivateStatus {
+            tokens_ready: s.tokens_ready as u32,
+            tokens_waiting: s.tokens_waiting as u32,
+            pool_target: s.pool_target as u32,
+            ready_by: s.ready_by,
+            address: s.address.map(|a| AddressStatus {
+                address: a.address.to_checksum(None),
+                registered: a.registered,
+                lookups_left: a.lookups_left,
+                expires_at: a.expires_at,
+                can_query: a.can_query,
+            }),
+        })
     }
 
     /// Registrations and tokens with their secrets: keep them in the platform's secure storage.

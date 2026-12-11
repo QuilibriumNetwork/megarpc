@@ -36,10 +36,10 @@ use alloy_primitives::{Address, B256, U256};
 use alloy_sol_types::{SolCall, sol};
 use megarpc_private_proto::signed::{Context, Signed, Signer};
 use megarpc_private_proto::tables::{
-    AccountRecord, Holding, HoldingKind, HoldingsPage, TableKind, account_key, holdings_key,
+    AccountRecord, Holding, HoldingKind, HoldingsPage, TableKind, TokenMeta, account_key, clean_uri, holdings_key,
 };
 use megarpc_store::{BalanceSource, ChainStore, StoreEvent};
-use megarpc_types::{AccountSource, AccountView, BackendError, BlockRef, CallOutcome, ContractCaller};
+use megarpc_types::{AccountSource, AccountView, BackendError, BlockRef, CallOutcome, ContractCaller, TokenType};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -49,6 +49,8 @@ use crate::{Error, Result};
 
 sol! {
     function balanceOf(address owner) returns (uint256);
+    function tokenURI(uint256 id) returns (string);
+    function uri(uint256 id) returns (string);
 }
 
 mod erc1155 {
@@ -78,6 +80,12 @@ const DRAIN_EVERY: Duration = Duration::from_secs(1);
 /// How long a read at the index's head waits for the node to have it (the index is about to
 /// revert a block the node has reorganized away).
 const HEAD_WAIT: Duration = Duration::from_secs(30);
+/// Token contracts' metadata (and ERC-1155 items' URIs) kept in memory at most (then forgotten,
+/// and read again).
+const TOKEN_METAS: usize = 1_000_000;
+
+/// NFT URIs by token and (trimmed) id.
+type KnownUris = std::collections::HashMap<([u8; 20], Vec<u8>), Option<String>>;
 /// The wait before retrying a failed update or build, doubling up to the second.
 const RETRY: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(60));
 /// Entries (accounts, or owners) a build reads between checkpoints, unless set otherwise.
@@ -386,6 +394,10 @@ pub struct ChainTables {
     /// Owners holding a token whose balances come from state (kept on disk too).
     state_query_owners: Mutex<HashSet<Address>>,
     blocks_since_refresh: Mutex<u64>,
+    /// Token contracts' metadata as holdings pages carry it, as found.
+    token_metas: Mutex<std::collections::HashMap<Address, TokenMeta>>,
+    /// ERC-1155 items' URIs as found (an item is often held by many).
+    item_uris: Mutex<std::collections::HashMap<(Address, U256), Option<String>>>,
 }
 
 impl std::fmt::Debug for ChainTables {
@@ -476,6 +488,8 @@ impl ChainTables {
             signed: RwLock::new(std::collections::HashMap::new()),
             state_query_owners: Mutex::new(owners.unwrap_or_default().into_iter().collect()),
             blocks_since_refresh: Mutex::new(0),
+            token_metas: Mutex::new(std::collections::HashMap::new()),
+            item_uris: Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -613,8 +627,16 @@ impl ChainTables {
         let building = TableBuilder::exists(&self.build_dir(kind));
         if !building && !rebuild {
             if let Some((table, follow)) = self.open_latest(kind).await? {
+                if table.records != kind.records() {
+                    tracing::info!(
+                        chain = self.chain_id,
+                        table = kind.as_str(),
+                        records = table.records,
+                        "a private table's records are laid out as before; serving it while it's built again"
+                    );
+                }
                 match follow {
-                    Some(follow) if self.can_follow(&follow)? => {
+                    Some(follow) if table.records == kind.records() && self.can_follow(&follow)? => {
                         let old = self.publish(table.clone())?;
                         self.remove_others(kind, &table, old.as_deref());
                         tracing::info!(
@@ -1086,7 +1108,7 @@ impl ChainTables {
                 if from_state {
                     progress.state_owners.push(owner.0.0);
                 }
-                for (p, page) in HoldingsPage::paginate(holdings).iter().enumerate() {
+                for (p, page) in HoldingsPage::paginate(holdings)?.iter().enumerate() {
                     builder.push(holdings_key(&owner.0.0, p as u16), &page.encode()?)?;
                 }
             }
@@ -1175,6 +1197,7 @@ impl ChainTables {
     /// whether any comes from state.
     async fn holdings_of(&self, owner: Address) -> Result<(Vec<Holding>, bool)> {
         let hot = self.store.hot();
+        let known = self.known_uris(owner)?;
         let mut out = Vec::new();
         let mut from_state = false;
         for t in hot.tokens_for_owner(owner)? {
@@ -1192,6 +1215,8 @@ impl ChainTables {
                 id: Vec::new(),
                 amount: trimmed(balance),
                 acquired: 0,
+                meta: Some(self.token_meta(t.token_address, TokenType::Erc20).await?),
+                uri: None,
             });
         }
         for p in hot.erc1155_for_owner(owner)? {
@@ -1203,24 +1228,119 @@ impl ChainTables {
                     continue;
                 }
             }
+            let id = trimmed(p.token_id);
             out.push(Holding {
                 kind: HoldingKind::Erc1155,
                 token: p.token_address.0.0,
-                id: trimmed(p.token_id),
+                uri: self.item_uri(&known, p.token_address, p.token_id, &id, HoldingKind::Erc1155).await?,
+                id,
                 amount: trimmed(balance),
                 acquired: 0,
+                meta: Some(self.token_meta(p.token_address, TokenType::Erc1155).await?),
             });
         }
         for n in hot.nfts_for_owner(owner)? {
+            let id = trimmed(n.token_id);
             out.push(Holding {
                 kind: HoldingKind::Erc721,
                 token: n.token_address.0.0,
-                id: trimmed(n.token_id),
+                uri: self.item_uri(&known, n.token_address, n.token_id, &id, HoldingKind::Erc721).await?,
+                id,
                 amount: Vec::new(),
                 acquired: n.block_number,
+                meta: Some(self.token_meta(n.token_address, TokenType::Erc721).await?),
             });
         }
         Ok((out, from_state))
+    }
+
+    /// The URIs the published holdings table has for `owner`'s NFTs, by token and id (none from a
+    /// table laid out before pages carried them): an item's URI is read from its contract once,
+    /// when it comes to the owner, not every time the owner's pages change.
+    fn known_uris(&self, owner: Address) -> Result<KnownUris> {
+        let mut known = KnownUris::new();
+        let Some(table) = self.table(TableKind::Holdings).filter(|t| t.records == TableKind::Holdings.records()) else {
+            return Ok(known);
+        };
+        let mut add = |value: Vec<u8>| -> Result<u16> {
+            let page = HoldingsPage::decode(&value, table.records)?;
+            for h in page.holdings.into_iter().filter(|h| h.kind != HoldingKind::Erc20) {
+                known.insert((h.token, h.id), h.uri);
+            }
+            Ok(page.pages)
+        };
+        let Some(first) = table.get(&holdings_key(&owner.0.0, 0))? else { return Ok(known) };
+        let pages = add(first)?;
+        for p in 1..pages {
+            if let Some(value) = table.get(&holdings_key(&owner.0.0, p))? {
+                add(value)?;
+            }
+        }
+        Ok(known)
+    }
+
+    /// An NFT's URI: as the owner's pages have it, or from its contract (`tokenURI`, or `uri` for
+    /// an ERC-1155) at the index's head, if it gives one a page can carry.
+    async fn item_uri(
+        &self,
+        known: &KnownUris,
+        token: Address,
+        id: U256,
+        trimmed_id: &[u8],
+        kind: HoldingKind,
+    ) -> Result<Option<String>> {
+        if let Some(uri) = known.get(&(token.0.0, trimmed_id.to_vec())) {
+            return Ok(uri.clone());
+        }
+        let shared = kind == HoldingKind::Erc1155;
+        if shared && let Some(uri) = self.item_uris.lock().get(&(token, id)) {
+            return Ok(uri.clone());
+        }
+        let data = match kind {
+            HoldingKind::Erc1155 => uriCall { id }.abi_encode(),
+            _ => tokenURICall { id }.abi_encode(),
+        };
+        let uri = match self.call_at_head(token, data.into()).await? {
+            CallOutcome::Success(out) => tokenURICall::abi_decode_returns(&out).ok().and_then(|u| clean_uri(&u)),
+            CallOutcome::Revert(_) => None,
+        };
+        if shared {
+            let mut uris = self.item_uris.lock();
+            if uris.len() >= TOKEN_METAS {
+                uris.clear();
+            }
+            uris.insert((token, id), uri.clone());
+        }
+        Ok(uri)
+    }
+
+    /// A token contract's metadata as its holdings carry it: the store's, or read from the
+    /// contract at the index's head (and kept in the store) when the store has none.
+    async fn token_meta(&self, token: Address, token_type: TokenType) -> Result<TokenMeta> {
+        if let Some(meta) = self.token_metas.lock().get(&token) {
+            return Ok(meta.clone());
+        }
+        let cold = self.store.cold();
+        let found = match cold.token_metadata(token)? {
+            Some(m) if m.resolved_at > 0 => m,
+            _ => {
+                let chain = self.chain_id.into();
+                let m = self
+                    .at_head(|_| {
+                        megarpc_metadata::resolve_token(&*self.caller, chain, token, token_type, BlockRef::IndexedHead)
+                    })
+                    .await?;
+                cold.set_token_metadata(&m)?;
+                m
+            }
+        };
+        let meta = TokenMeta::new(found.decimals, &found.symbol, &found.name);
+        let mut metas = self.token_metas.lock();
+        if metas.len() >= TOKEN_METAS {
+            metas.clear();
+        }
+        metas.insert(token, meta.clone());
+        Ok(meta)
     }
 
     /// `balanceOf(owner)` at the indexed head. An answer that isn't a uint256 (no code there, a
@@ -1278,7 +1398,7 @@ impl ChainTables {
             let mut owners = self.state_query_owners.lock();
             if from_state { owners.insert(owner) } else { owners.remove(&owner) }
         };
-        Ok((if holdings.is_empty() { Vec::new() } else { HoldingsPage::paginate(holdings) }, changed))
+        Ok((if holdings.is_empty() { Vec::new() } else { HoldingsPage::paginate(holdings)? }, changed))
     }
 
     /// Keeps the owners holding state-read tokens on disk (written before the update that
@@ -1300,6 +1420,7 @@ impl ChainTables {
     ) -> Result<UpdateReport> {
         let table = table.clone();
         let signer = self.signer.clone();
+        let records = table.records;
         blocking(move || {
             table.update(
                 |t| {
@@ -1307,7 +1428,7 @@ impl ChainTables {
                     for (owner, pages) in owners {
                         // the owner's page count as the table has it (page 0 records it)
                         let old = match t.get(&holdings_key(&owner.0.0, 0))? {
-                            Some(first) => HoldingsPage::decode(&first)?.pages,
+                            Some(first) => HoldingsPage::decode(&first, records)?.pages,
                             None => 0,
                         };
                         for (p, page) in pages.iter().enumerate() {
@@ -1504,6 +1625,7 @@ async fn wait(shutdown: &mut watch::Receiver<bool>, d: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use alloy_primitives::{Bytes, I256, address};
+    use alloy_sol_types::SolValue;
     use megarpc_types::{BackendError, BalanceDelta, ChainId, IndexedBlock, SyncState, TokenType};
 
     use super::*;
@@ -1528,6 +1650,15 @@ mod tests {
                 Some([0x00, 0xfd, 0xd5, 0x8e]) => {
                     let held = if U256::from_be_slice(&data[36..68]) == U256::from(3) { 12u64 } else { 0 };
                     CallOutcome::Success(U256::from(held).to_be_bytes::<32>().to_vec().into())
+                }
+                // name() and symbol()
+                Some([0x06, 0xfd, 0xde, 0x03]) => {
+                    CallOutcome::Success(("Items\n of the realm".to_owned(),).abi_encode_params().into())
+                }
+                Some([0x95, 0xd8, 0x9b, 0x41]) => CallOutcome::Success(("ITM".to_owned(),).abi_encode_params().into()),
+                // uri(id)
+                Some([0x0e, 0x89, 0x34, 0x1c]) => {
+                    CallOutcome::Success((" https://items.example/{id}.json".to_owned(),).abi_encode_params().into())
                 }
                 _ => CallOutcome::Success(Bytes::from_static(&[1])),
             })
@@ -1616,13 +1747,26 @@ mod tests {
             dir: dir.path().join("tables"),
             checkpoint_every: CHECKPOINT_EVERY,
         };
-        let tables = ChainTables::new(1, settings, store, None, Arc::new(Items), keys.signer.clone());
+        let tables = ChainTables::new(1, settings, store.clone(), None, Arc::new(Items), keys.signer.clone());
         let (holdings, from_state) = tables.holdings_of(OWNER).await.unwrap();
         assert!(from_state);
-        // item #3 as the state has it; item #4 (none) and the garbled ERC-20 left out
+        // item #3 as the state has it, with its contract's metadata (cleaned up); item #4 (none)
+        // and the garbled ERC-20 left out
+        let meta = Some(TokenMeta { decimals: 0, symbol: "ITM".into(), name: "Items of the realm".into() });
         assert_eq!(
             holdings,
-            vec![Holding { kind: HoldingKind::Erc1155, token: ITEMS.0.0, id: vec![3], amount: vec![12], acquired: 0 }]
+            vec![Holding {
+                kind: HoldingKind::Erc1155,
+                token: ITEMS.0.0,
+                id: vec![3],
+                amount: vec![12],
+                acquired: 0,
+                meta,
+                uri: Some("https://items.example/{id}.json".into())
+            }]
         );
+        // what was read from the contract is kept in the store
+        let kept = store.cold().token_metadata(ITEMS).unwrap().unwrap();
+        assert_eq!((kept.symbol.as_str(), kept.name.as_str()), ("ITM", "Items\n of the realm"));
     }
 }

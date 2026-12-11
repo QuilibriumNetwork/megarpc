@@ -677,3 +677,43 @@ fn owners_are_walked_once_each_in_order() {
     assert_eq!(store.owners_after(Some(b), 10).unwrap(), vec![c, d]);
     assert_eq!(store.owners_after(Some(d), 10).unwrap(), Vec::<Address>::new());
 }
+
+#[test]
+fn every_owners_holdings_come_in_one_pass_in_address_order() {
+    let (dir, s) = store();
+    apply(
+        &s,
+        vec![block(
+            1,
+            vec![
+                // THIRD: an ERC-1155 position and an NFT; OTHER: an ERC-20 sent away again
+                delta(THIRD, TokenType::Erc1155, TOKEN, Some(0x1_0000), 300),
+                delta(THIRD, TokenType::Erc721, TOKEN2, Some(7), 1),
+                delta(OTHER, TokenType::Erc20, TOKEN, None, 5),
+                delta(OTHER, TokenType::Erc20, TOKEN, None, -5),
+                // OWNER: two ERC-20s, one overdrawn by the logs
+                delta(OWNER, TokenType::Erc20, TOKEN, None, 1 << 40),
+                delta(OWNER, TokenType::Erc20, TOKEN2, None, -3),
+            ],
+        )],
+    );
+    // read beside the store still open for writing, as another process would
+    let reader = HotStore::open_read_only(dir.path(), CHAIN).unwrap();
+    let mut seen = Vec::new();
+    reader
+        .for_each_owner(|h| {
+            seen.push(h);
+            Ok(())
+        })
+        .unwrap();
+    let owner = super::OwnerHoldings { owner: OWNER, erc20: vec![(TOKEN, 6)], ..Default::default() };
+    let third = super::OwnerHoldings {
+        owner: THIRD,
+        erc721: vec![(TOKEN2, 1)],
+        erc1155: vec![(TOKEN, 3, 2)],
+        ..Default::default()
+    };
+    // OTHER holds nothing any more, so it's left out
+    assert_eq!(seen, vec![owner, third]);
+    drop(s);
+}

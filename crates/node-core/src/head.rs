@@ -94,7 +94,7 @@ pub fn drive_head<T: PayloadTypes, S: ConsensusSpec>(
     let fallback = exec.head.fallback.map(|kind| eyre::Ok((kind.as_str().to_owned(), source(kind)?))).transpose()?;
     // Fifteen slots without a new head means the source is stuck.
     let stall_after = chain.poll_interval() * 15;
-    let heads = select_heads(primary, fallback, stall_after, status.clone());
+    let heads = select_heads(chain.chain_id, primary, fallback, stall_after, status.clone());
     let fetch = (!rpc.is_empty()).then(|| (sources.fetch)(rpc));
     tokio::spawn(drive(engine, heads, fetch));
     Ok(())

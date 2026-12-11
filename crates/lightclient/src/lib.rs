@@ -2,9 +2,9 @@
 //! follow the chain head without trusting any single RPC.
 //!
 //! [`follow`] bootstraps from a finalized beacon block root the operator
-//! trusts (or the one it saved last time), verifies every sync committee
-//! and finality update with Helios's consensus core, and publishes the
-//! execution blocks the validators attested to and finalized. Beacon API
+//! trusts (or the one it saved last time), verifies every sync committee,
+//! finality and optimistic update with Helios's consensus core, and
+//! publishes the execution blocks the validators attested to and finalized. Beacon API
 //! endpoints are only a transport: data that doesn't verify is rejected.
 
 mod beacon;

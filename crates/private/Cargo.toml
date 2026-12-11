@@ -23,6 +23,7 @@ bytemuck = "1.25.2"
 bytes.workspace = true
 getrandom.workspace = true
 megarpc-config.workspace = true
+megarpc-metadata.workspace = true
 megarpc-private-proto.workspace = true
 megarpc-store.workspace = true
 megarpc-types.workspace = true

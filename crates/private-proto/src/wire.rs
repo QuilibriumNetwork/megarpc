@@ -8,7 +8,7 @@ use crate::tables::{Key, TableKind, bin_of, bucket_of};
 use crate::{Error, Result};
 
 /// The private endpoint's protocol version.
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 /// Bytes per upload chunk of a registered query (the last chunk is zero-padded).
 pub const UPLOAD_CHUNK: usize = 256 * 1024;
 /// A pseudonym: random, chosen by the client per registration.
@@ -61,6 +61,8 @@ pub struct TableParams {
     pub generations: Vec<u32>,
     /// Bytes of stash an answer carries, padded.
     pub stash_bytes: u32,
+    /// How its records are laid out ([`crate::tables::TableKind::records`] when it was built).
+    pub records: u8,
 }
 
 /// Where a key is in a table.

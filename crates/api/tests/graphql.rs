@@ -28,7 +28,7 @@ async fn queries() {
             erc1155Balance(chainId: 1, owner: "0x2222222222222222222222222222222222222222",
                 tokenAddress: "0x76BE3b62873462d2142405439777e971754E8E77", tokenId: "3") { balance }
             syncStatus(chainId: 1) { lastBlock isSyncing }
-            chains { chainId adapter isHealthy }
+            chains { chainId adapter isHealthy healthDetail }
         }"#,
     )
     .await;
@@ -49,7 +49,10 @@ async fn queries() {
     );
     assert_eq!(data["erc1155Balance"]["balance"], "10");
     assert_eq!(data["syncStatus"], json!({ "lastBlock": 3, "isSyncing": false }));
-    assert_eq!(data["chains"], json!([{ "chainId": 1, "adapter": "ethereum", "isHealthy": true }]));
+    assert_eq!(
+        data["chains"],
+        json!([{ "chainId": 1, "adapter": "ethereum", "isHealthy": true, "healthDetail": "indexed 3" }])
+    );
 }
 
 #[tokio::test]
@@ -98,6 +101,7 @@ fn the_schema_is_the_go_schema_plus_documented_additions() {
         "TokenBalance.tokenId: String",
         // The chain-neutral queries, naming chains by `chain` (a number or CAIP-2 id).
         "ChainInfo.chain: String!",
+        "ChainInfo.healthDetail: String!",
         "Query.holdings(address: String!)",
         "Query.holdings(chain: String!)",
         "Query.holdings: AccountHoldings!",

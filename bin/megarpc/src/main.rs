@@ -1,6 +1,8 @@
 //! megarpc: loads the config, opens each enabled chain's stores, starts its
 //! embedded execution client, and serves the APIs until interrupted.
 
+mod census;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -45,9 +47,17 @@ impl ChainBackend for NotExecuted {
     }
 }
 
-/// Reads `-config <path>` (or `--config`, or either with `=`), the Go
-/// version's flag; defaults to `config.yaml`.
-fn config_path() -> eyre::Result<PathBuf> {
+/// What megarpc was asked to do.
+enum Command {
+    /// Index and serve (the default).
+    Serve,
+    /// Report how holdings are spread over owners, then exit.
+    HoldingsCensus(census::CensusArgs),
+}
+
+/// Reads `-config <path>` (or `--config`, or either with `=`), the Go version's flag (defaulting
+/// to `config.yaml`), then a command, if any.
+fn parse_args() -> eyre::Result<(PathBuf, Command)> {
     let mut args = std::env::args().skip(1);
     let mut path = PathBuf::from("config.yaml");
     while let Some(arg) = args.next() {
@@ -56,11 +66,13 @@ fn config_path() -> eyre::Result<PathBuf> {
             path = args.next().map(PathBuf::from).ok_or_else(|| eyre::eyre!("-config needs a path"))?;
         } else if let Some(value) = flag.strip_prefix("config=").filter(|_| arg.starts_with('-')) {
             path = PathBuf::from(value);
+        } else if arg == "holdings-census" {
+            return Ok((path, Command::HoldingsCensus(census::CensusArgs::parse(args)?)));
         } else {
-            bail!("unknown argument {arg:?}; usage: megarpc [-config <path>]");
+            bail!("unknown argument {arg:?}; usage: megarpc [-config <path>] [holdings-census [options]]");
         }
     }
-    Ok(path)
+    Ok((path, Command::Serve))
 }
 
 fn init_logging(cfg: &megarpc_config::LogConfig) {
@@ -516,8 +528,11 @@ fn main() -> eyre::Result<()> {
 }
 
 async fn run() -> eyre::Result<()> {
-    let path = config_path()?;
+    let (path, command) = parse_args()?;
     let cfg = Config::load(&path).wrap_err_with(|| format!("loading {}", path.display()))?;
+    if let Command::HoldingsCensus(args) = command {
+        return tokio::task::spawn_blocking(move || census::run(&cfg, &args)).await?;
+    }
     init_logging(&cfg.log);
     for key in cfg.ignored_keys() {
         tracing::warn!(key, "config key from the Go version is ignored");

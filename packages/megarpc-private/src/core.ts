@@ -56,10 +56,44 @@ export class ProviderRpcError extends Error {
   }
 }
 
+/** Whether a private lookup for one address can go out now. */
+export interface AddressStatus {
+  address: string;
+  /**
+   * Registered, unexpired and with lookups left: its lookups spend no token. A new layout of
+   * megarpc's tables, or holdings outgrowing the pages registered, still take a new registration.
+   */
+  registered: boolean;
+  /** Lookups the registration has left, if registered and known. */
+  lookupsLeft: number | null;
+  /** When the registration ends (unix seconds), if registered. */
+  expiresAt: number | null;
+  /** Registered, or a token is ready to register it with (and the transport is allowed). */
+  canQuery: boolean;
+}
+
+/** What the client can do now, from its own state: finding out sends nothing and spends nothing. */
+export interface PrivateStatus {
+  chainId: number;
+  /** Tokens proved and ready to spend. */
+  tokensReady: number;
+  /** Tokens issued whose epoch hasn't closed. */
+  tokensWaiting: number;
+  poolTarget: number;
+  /**
+   * When the first waiting tokens' epoch closes at the latest (unix seconds): the first refill
+   * after it makes them ready. `null` if none are waiting.
+   */
+  readyBy: number | null;
+  /** The address asked about, if one was. */
+  address: AddressStatus | null;
+}
+
 interface WasmClient {
   request(method: string, params: unknown): Promise<unknown>;
   refill(): Promise<number>;
   tokensReady(): number;
+  status(address?: string): PrivateStatus;
   exportState(): Uint8Array;
   importState(state: Uint8Array): void;
 }
@@ -154,6 +188,20 @@ export class PrivateProvider {
 
   tokensReady(): number {
     return this.#client.tokensReady();
+  }
+
+  /**
+   * What the client can do now, and with `address` whether a private lookup for it can go out.
+   * Answered from the client's own state: it sends nothing and spends nothing (the same as the
+   * `megarpc_privateStatus` method).
+   */
+  status(address?: string): PrivateStatus {
+    try {
+      return this.#client.status(address);
+    } catch (e) {
+      const err = e as { code: number; message: string; data?: unknown };
+      throw new ProviderRpcError(err.code, err.message, err.data);
+    }
   }
 
   /** Registrations and tokens with their secrets: keep them as secrets. */

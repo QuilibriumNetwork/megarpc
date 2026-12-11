@@ -13,7 +13,10 @@ use alloy_primitives::{Address, B256, I256, U256};
 use megarpc_types::{
     BalanceDelta, ChainId, Erc721Ownership, Erc1155Balance, IndexedBlock, SyncState, TokenBalance, TokenType,
 };
-use rocksdb::{BlockBasedOptions, Cache, DB, Direction, IteratorMode, Options, ReadOptions, WriteBatch, WriteOptions};
+use rocksdb::{
+    BlockBasedOptions, Cache, DB, DBRawIterator, Direction, IteratorMode, Options, ReadOptions, WriteBatch,
+    WriteOptions,
+};
 
 use crate::{Result, StoreError};
 
@@ -93,6 +96,39 @@ fn seq_of(key: &[u8]) -> Result<u64> {
         .ok_or_else(|| StoreError::Corrupt { what: "change log", detail: format!("a {}-byte key", key.len()) })
 }
 
+/// One owner's holdings as the store has them, for sizing tables: positive balances and the NFTs
+/// held, with the bytes each number takes without leading zeros.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnerHoldings {
+    pub owner: Address,
+    /// Each ERC-20 held: the token and its balance's bytes.
+    pub erc20: Vec<(Address, u8)>,
+    /// Each ERC-721 held: the token and its id's bytes.
+    pub erc721: Vec<(Address, u8)>,
+    /// Each ERC-1155 position held: the token, its id's bytes and its balance's bytes.
+    pub erc1155: Vec<(Address, u8, u8)>,
+}
+
+impl OwnerHoldings {
+    pub fn len(&self) -> usize {
+        self.erc20.len() + self.erc721.len() + self.erc1155.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The bytes `v` takes without leading zeros.
+fn significant_bytes(v: U256) -> u8 {
+    v.bit_len().div_ceil(8) as u8
+}
+
+/// The owner at a cursor over one kind of holdings (whose keys start with `at` bytes of prefix).
+fn owner_at(it: &DBRawIterator<'_>, at: usize) -> Option<[u8; 20]> {
+    it.key().and_then(|k| k.get(at..at + 20)).map(|o| o.try_into().expect("20 bytes"))
+}
+
 /// The owners a block's deltas touch, once each.
 fn owners_of(deltas: &[BalanceDelta]) -> Vec<Address> {
     let owners: BTreeSet<Address> =
@@ -140,6 +176,88 @@ impl HotStore {
         store.revert_floor.store(floor, Ordering::Relaxed);
         *store.log.lock() = store.log_bounds()?;
         Ok(store)
+    }
+
+    /// Opens a store another process may be writing, to read it as it was when opened. Every file
+    /// is opened at once, so files the writer replaces meanwhile stay readable.
+    pub fn open_read_only(path: impl AsRef<Path>, chain_id: ChainId) -> Result<Self> {
+        if !chain_id.is_evm() {
+            return Err(StoreError::Invalid(format!("chain {chain_id} isn't an EVM chain")));
+        }
+        let mut opts = Options::default();
+        opts.set_max_open_files(-1);
+        let db = DB::open_for_read_only(&opts, path, false)?;
+        let log_id = db.get(keys::change_log_id(chain_id))?.and_then(|id| id.as_slice().try_into().ok());
+        Ok(Self {
+            db,
+            chain_id,
+            revert_floor: AtomicU64::new(0),
+            log: parking_lot::Mutex::new(ChangeLog::default()),
+            log_id: log_id.unwrap_or_default(),
+            log_capacity: LOG_CAPACITY,
+        })
+    }
+
+    /// Calls `f` with each owner's holdings, in address order, in one pass over the store.
+    pub fn for_each_owner(&self, mut f: impl FnMut(OwnerHoldings) -> Result<()>) -> Result<()> {
+        let cursor = |prefix: u8| {
+            let kind = keys::kind_prefix(prefix, self.chain_id);
+            let mut opts = ReadOptions::default();
+            if let Some(upper) = keys::prefix_upper_bound(&kind) {
+                opts.set_iterate_upper_bound(upper);
+            }
+            let mut it = self.db.raw_iterator_opt(opts);
+            it.seek(&kind);
+            (it, kind.len())
+        };
+        let (mut erc20, mut erc721, mut erc1155) = (
+            cursor(keys::PREFIX_ERC20_BALANCE),
+            cursor(keys::PREFIX_ERC721_TOKEN),
+            cursor(keys::PREFIX_ERC1155_BALANCE),
+        );
+        loop {
+            let heads = [owner_at(&erc20.0, erc20.1), owner_at(&erc721.0, erc721.1), owner_at(&erc1155.0, erc1155.1)];
+            let Some(owner) = heads.into_iter().flatten().min() else { break };
+            let mut h = OwnerHoldings { owner: Address::from(owner), ..Default::default() };
+            let (it, at) = (&mut erc20.0, erc20.1);
+            while owner_at(it, at) == Some(owner) {
+                let key = it.key().expect("at an entry");
+                let balance = codec::decode_balance(it.value().expect("at an entry"))?;
+                if balance.is_positive() {
+                    h.erc20
+                        .push((Address::from_slice(&key[at + 20..at + 40]), significant_bytes(balance.unsigned_abs())));
+                }
+                it.next();
+            }
+            let (it, at) = (&mut erc721.0, erc721.1);
+            while owner_at(it, at) == Some(owner) {
+                let key = it.key().expect("at an entry");
+                let id = U256::from_be_slice(&key[at + 40..at + 72]);
+                h.erc721.push((Address::from_slice(&key[at + 20..at + 40]), significant_bytes(id)));
+                it.next();
+            }
+            let (it, at) = (&mut erc1155.0, erc1155.1);
+            while owner_at(it, at) == Some(owner) {
+                let key = it.key().expect("at an entry");
+                let balance = codec::decode_balance(it.value().expect("at an entry"))?;
+                if balance.is_positive() {
+                    let id = U256::from_be_slice(&key[at + 40..at + 72]);
+                    h.erc1155.push((
+                        Address::from_slice(&key[at + 20..at + 40]),
+                        significant_bytes(id),
+                        significant_bytes(balance.unsigned_abs()),
+                    ));
+                }
+                it.next();
+            }
+            if !h.is_empty() {
+                f(h)?;
+            }
+        }
+        for (it, _) in [&erc20, &erc721, &erc1155] {
+            it.status()?;
+        }
+        Ok(())
     }
 
     /// The change log's bounds as the database has them.

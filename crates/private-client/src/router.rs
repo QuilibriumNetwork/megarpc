@@ -3,10 +3,14 @@
 //!
 //! - **Private** (PIR): `eth_getBalance` and `eth_getTransactionCount` at `latest`, `safe` or
 //!   `finalized` (or no tag); `megarpc_getBalance`, `megarpc_getTokens`, `megarpc_getHoldings` and
-//!   `megarpc_getNFTs` for this chain; `eth_call` of ERC-20 `balanceOf` when the owner's holdings
-//!   list the token. Answers are as of the block the tables are at (the index's head).
+//!   `megarpc_getNFTs` for this chain; `eth_call` of `balanceOf(owner)` (ERC-20 and ERC-721) and
+//!   ERC-1155 `balanceOf(owner, id)` when the owner's holdings list the contract, and of
+//!   `ownerOf(id)` when one of the addresses this client has looked up holds the item. Answers
+//!   are as of the block the tables are at (the index's head).
 //! - **Public** (no token): `eth_chainId` (answered locally), `eth_blockNumber`, `net_version`,
 //!   `megarpc_listChains`.
+//! - **Local** (never sent): `megarpc_privateStatus`, what the client can do now (tokens ready
+//!   and waiting; with `{"address": …}`, whether a private lookup for it can go out).
 //! - **Visible** (one token each, megarpc sees the request but not its sender): everything else,
 //!   including `eth_call`, `eth_estimateGas`, `eth_sendRawTransaction` and other block tags. A
 //!   request's id is replaced before it leaves, so ids don't link requests.
@@ -19,7 +23,7 @@ use alloy_primitives::{Address, U256};
 use megarpc_private_proto::tables::{Holding, HoldingKind};
 use serde_json::{Value, json};
 
-use crate::client::Client;
+use crate::client::{Client, Status};
 use crate::{Error, Result};
 
 /// A JSON-RPC error object.
@@ -42,8 +46,22 @@ impl From<Error> for RpcError {
     }
 }
 
-/// The `balanceOf(address)` selector.
-const BALANCE_OF: &str = "0x70a08231";
+/// `balanceOf(address)`: ERC-20 and ERC-721.
+const BALANCE_OF: [u8; 4] = [0x70, 0xa0, 0x82, 0x31];
+/// ERC-1155's `balanceOf(address,uint256)`.
+const BALANCE_OF_ID: [u8; 4] = [0x00, 0xfd, 0xd5, 0x8e];
+/// ERC-721's `ownerOf(uint256)`.
+const OWNER_OF: [u8; 4] = [0x63, 0x52, 0x21, 0x1e];
+
+/// An ABI word holding an address, if it is one (its first 12 bytes zero).
+fn word_address(word: &[u8]) -> Option<Address> {
+    (word.len() == 32 && word[..12].iter().all(|&b| b == 0)).then(|| Address::from_slice(&word[12..]))
+}
+
+/// A uint256 as an `eth_call` returns it.
+fn word(value: U256) -> Value {
+    json!(format!("0x{}", alloy_primitives::hex::encode(value.to_be_bytes::<32>())))
+}
 
 fn private_tag(tag: Option<&Value>) -> bool {
     matches!(tag.and_then(Value::as_str), None | Some("latest" | "safe" | "finalized"))
@@ -68,6 +86,24 @@ fn amount(h: &Holding) -> U256 {
 
 fn id(h: &Holding) -> U256 {
     U256::from_be_slice(&h.id)
+}
+
+/// Adds the token's name, symbol and decimals to `v`, as megarpc's API does, and an NFT's URI,
+/// when the table carries them.
+fn with_meta(mut v: Value, h: &Holding) -> Value {
+    if let Some(meta) = &h.meta {
+        v["name"] = json!(meta.name);
+        v["symbol"] = json!(meta.symbol);
+        v["decimals"] = json!(meta.decimals);
+    }
+    if let Some(uri) = &h.uri {
+        v["tokenUri"] = json!(match h.kind {
+            // ERC-1155's `{id}`: the id as 64 lowercase hex digits
+            HoldingKind::Erc1155 => uri.replace("{id}", &format!("{:064x}", id(h))),
+            _ => uri.clone(),
+        });
+    }
+    v
 }
 
 /// The API's order: ERC-20s by token, then ERC-1155s and ERC-721s by token and id.
@@ -95,6 +131,31 @@ impl Client {
         self.config().chain_id
     }
 
+    /// [`Client::status`] for an address as JSON-RPC writes it.
+    pub fn status_of(&self, address: Option<&str>) -> Result<Status, RpcError> {
+        let address = address.map(|a| self::address(Some(&json!(a)))).transpose()?;
+        Ok(self.status(address))
+    }
+
+    /// The status as `megarpc_privateStatus` gives it.
+    pub fn status_json(&self, address: Option<&str>) -> Result<Value, RpcError> {
+        let s = self.status_of(address)?;
+        Ok(json!({
+            "chainId": self.chain(),
+            "tokensReady": s.tokens_ready,
+            "tokensWaiting": s.tokens_waiting,
+            "poolTarget": s.pool_target,
+            "readyBy": s.ready_by,
+            "address": s.address.map(|a| json!({
+                "address": a.address.to_checksum(None),
+                "registered": a.registered,
+                "lookupsLeft": a.lookups_left,
+                "expiresAt": a.expires_at,
+                "canQuery": a.can_query,
+            })),
+        }))
+    }
+
     /// Whether a `megarpc_*` request's `chainId` is this client's chain.
     fn ours(&self, params: &Value) -> bool {
         params.get("chainId").is_some_and(|c| ids::is_chain(c, self.chain()))
@@ -105,6 +166,12 @@ impl Client {
         let args = params.as_array().cloned().unwrap_or_default();
         match method {
             "eth_chainId" => Ok(json!(format!("{:#x}", self.config().chain_id))),
+            "megarpc_privateStatus" => {
+                let address = params.get("address").or_else(|| args.first());
+                self.status_json(
+                    address.map(|a| a.as_str().ok_or_else(|| RpcError::invalid("invalid params"))).transpose()?,
+                )
+            }
             "eth_getBalance" if private_tag(args.get(1)) => {
                 let account = self.account(address(args.first())?).await?;
                 Ok(json!(format!("{:#x}", account.balance)))
@@ -113,8 +180,8 @@ impl Client {
                 let account = self.account(address(args.first())?).await?;
                 Ok(json!(format!("{:#x}", account.nonce)))
             }
-            "eth_call" if private_tag(args.get(1)) => match self.private_balance_of(&args).await? {
-                Some(balance) => Ok(json!(format!("0x{}", alloy_primitives::hex::encode(balance.to_be_bytes::<32>())))),
+            "eth_call" if private_tag(args.get(1)) => match self.private_call(&args).await? {
+                Some(result) => Ok(result),
                 None => self.forward(method, params).await,
             },
             "megarpc_getBalance" if self.ours(&params) => self.get_balance(&params).await,
@@ -133,17 +200,57 @@ impl Client {
         unwrap(self.visible(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })).await?)
     }
 
-    /// `eth_call` of `balanceOf(owner)` on a token the owner's holdings list.
-    async fn private_balance_of(&self, args: &[Value]) -> Result<Option<U256>, RpcError> {
+    /// An `eth_call` answered from holdings: `balanceOf(owner)` of an ERC-20 or ERC-721 and
+    /// ERC-1155 `balanceOf(owner, id)` when the owner's holdings list the contract (an id they
+    /// don't list then has none), and `ownerOf(id)` when an address this client has looked up
+    /// holds the item. Anything else (`None`) goes out as a visible request: a contract the
+    /// holdings don't list may keep balances the index can't see.
+    async fn private_call(&self, args: &[Value]) -> Result<Option<Value>, RpcError> {
         let Some(call) = args.first() else { return Ok(None) };
+        let Some(to) = call.get("to").filter(|t| !t.is_null()) else { return Ok(None) };
+        let contract = address(Some(to))?;
         let data = call.get("input").or_else(|| call.get("data")).and_then(Value::as_str).unwrap_or_default();
-        if data.len() != 74 || !data[..10].eq_ignore_ascii_case(BALANCE_OF) {
-            return Ok(None);
+        let Ok(data) = alloy_primitives::hex::decode(data) else { return Ok(None) };
+        let (selector, words) = match data.split_first_chunk::<4>() {
+            Some((selector, rest)) if rest.len() % 32 == 0 => (*selector, rest),
+            _ => return Ok(None),
+        };
+        let of = |h: &&Holding| h.token == contract.0.0;
+        match (selector, words.len() / 32) {
+            (BALANCE_OF, 1) => {
+                let Some(owner) = word_address(words) else { return Ok(None) };
+                let (holdings, _) = self.holdings(owner).await?;
+                let listed: Vec<&Holding> = holdings.iter().filter(of).collect();
+                Ok(match listed.first().map(|h| h.kind) {
+                    Some(HoldingKind::Erc20) => Some(word(amount(listed[0]))),
+                    Some(HoldingKind::Erc721) => Some(word(U256::from(listed.len()))),
+                    _ => None,
+                })
+            }
+            (BALANCE_OF_ID, 2) => {
+                let Some(owner) = word_address(&words[..32]) else { return Ok(None) };
+                let id = &words[32..];
+                let (holdings, _) = self.holdings(owner).await?;
+                let listed: Vec<&Holding> =
+                    holdings.iter().filter(of).filter(|h| h.kind == HoldingKind::Erc1155).collect();
+                if listed.is_empty() {
+                    return Ok(None);
+                }
+                let held = listed.iter().find(|h| U256::from_be_slice(&h.id) == U256::from_be_slice(id));
+                Ok(Some(word(held.map_or(U256::ZERO, |h| amount(h)))))
+            }
+            (OWNER_OF, 1) => {
+                let id = U256::from_be_slice(words);
+                for (owner, _, _) in self.registrations() {
+                    let (holdings, _) = self.holdings(owner).await?;
+                    if holdings.iter().filter(of).any(|h| h.kind == HoldingKind::Erc721 && self::id(h) == id) {
+                        return Ok(Some(json!(format!("0x{}", alloy_primitives::hex::encode(owner.into_word())))));
+                    }
+                }
+                Ok(None)
+            }
+            _ => Ok(None),
         }
-        let token = address(call.get("to"))?;
-        let owner = address(Some(&json!(format!("0x{}", &data[34..74]))))?;
-        let (holdings, _) = self.holdings(owner).await?;
-        Ok(holdings.iter().find(|h| h.kind == HoldingKind::Erc20 && h.token == token.0.0).map(amount))
     }
 
     async fn get_balance(&self, params: &Value) -> Result<Value, RpcError> {
@@ -189,7 +296,7 @@ impl Client {
                     if h.kind == HoldingKind::Erc1155 {
                         v["tokenId"] = json!(id(h).to_string());
                     }
-                    v
+                    with_meta(v, h)
                 })
                 .collect(),
         ))
@@ -203,18 +310,19 @@ impl Client {
                 .iter()
                 .filter(|h| h.kind == HoldingKind::Erc721)
                 .map(|h| {
-                    json!({
+                    let v = json!({
                         "tokenAddress": Address::from(h.token).to_checksum(None),
                         "tokenId": id(h).to_string(),
                         "blockNumber": h.acquired,
-                    })
+                    });
+                    with_meta(v, h)
                 })
                 .collect(),
         ))
     }
 
-    /// Like `megarpc_getHoldings`, without token metadata (names and symbols are public per
-    /// token; asking for them would show which tokens are of interest).
+    /// As `megarpc_getHoldings` answers, each token's name, symbol and decimals included (from the
+    /// table: asking for them would show which tokens are of interest).
     async fn get_holdings(&self, params: &Value) -> Result<Value, RpcError> {
         let chain = self.chain();
         let owner = address(params.get("address"))?;
@@ -227,11 +335,12 @@ impl Client {
         })];
         for h in ordered(holdings) {
             let asset = asset_of(&h);
-            items.push(json!({
+            let item = json!({
                 "asset": ids::format_asset(chain, &asset),
                 "kind": asset.kind(),
                 "amount": amount(&h).to_string(),
-            }));
+            });
+            items.push(with_meta(item, &h));
         }
         Ok(json!({
             "chainId": chain,

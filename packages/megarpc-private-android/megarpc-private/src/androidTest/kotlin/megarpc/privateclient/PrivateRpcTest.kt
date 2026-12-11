@@ -58,6 +58,10 @@ class PrivateRpcTest {
         assertEquals("\"0x7\"", client.request("eth_getTransactionCount", """["$holder"]"""))
         val lookup = (System.nanoTime() - again) / 1e6
         Log.i("megarpc", "timing: prove a token %.0f ms, register and look up %.0f ms, look up %.0f ms".format(perToken, first, lookup))
+        // the status, answered in process: the holder is registered now
+        val status = client.status(holder)
+        assertEquals(true, status.address?.registered)
+        assertEquals(true, status.address?.canQuery)
     }
 
     @Test

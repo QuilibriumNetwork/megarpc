@@ -58,6 +58,11 @@ final class PrivateRPCTests: XCTestCase {
         let nonce = try await client.request(method: "eth_getTransactionCount", paramsJson: "[\"\(f.holder)\"]")
         let lookup = Date().timeIntervalSince(again)
         XCTAssertEqual(nonce, "\"0x7\"")
+        // the status, answered in process: the holder is registered now
+        let status = try client.status(address: f.holder)
+        XCTAssertEqual(status.address?.registered, true)
+        XCTAssertEqual(status.address?.canQuery, true)
+        XCTAssertEqual(status.poolTarget, 8)
         let state = try client.exportState()
         XCTAssertFalse(state.isEmpty)
         print(String(format: "timing: prove a token %.0f ms, register and look up %.0f ms, look up %.0f ms",

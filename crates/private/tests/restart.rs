@@ -9,12 +9,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use alloy_primitives::{Address, B256, Bytes, I256, U256};
+use alloy_sol_types::SolValue;
 use async_trait::async_trait;
 use megarpc_private::table::Table;
 use megarpc_private::testing::FakeNode;
 use megarpc_private::{ChainTables, ServerKeys, TableSettings};
 use megarpc_private_client::proto::signed::Signer;
-use megarpc_private_client::proto::tables::{AccountRecord, HoldingsPage, TableKind, account_key, holdings_key};
+use megarpc_private_client::proto::tables::{
+    AccountRecord, HoldingKind, HoldingsPage, TableKind, account_key, holdings_key,
+};
 use megarpc_store::{BalanceSource, ChainStore};
 use megarpc_types::{
     AccountSource, BackendError, BalanceDelta, BlockRef, CallOutcome, ChainId, ContractCaller, IndexedBlock, SyncState,
@@ -55,6 +58,24 @@ impl ContractCaller for Gated {
             let _ = open.wait_for(|open| *open).await;
         }
         Ok(CallOutcome::Success(U256::from(self.balance).to_be_bytes::<32>().to_vec().into()))
+    }
+}
+
+/// Answers ERC-721 `tokenURI(id)` with a URI for the id, counting the calls; reverts the rest.
+#[derive(Default)]
+struct Uris {
+    calls: AtomicUsize,
+}
+
+#[async_trait]
+impl ContractCaller for Uris {
+    async fn call(&self, _to: Address, data: Bytes, _at: BlockRef) -> Result<CallOutcome, BackendError> {
+        if data.get(..4) != Some(&[0xc8, 0x7b, 0x56, 0xdd]) {
+            return Ok(CallOutcome::Revert(Bytes::new()));
+        }
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let id = U256::from_be_slice(&data[4..36]);
+        Ok(CallOutcome::Success((format!("ipfs://QmUris/{id}"),).abi_encode_params().into()))
     }
 }
 
@@ -201,7 +222,7 @@ fn account(t: &Table, a: Address) -> Option<(u64, u64)> {
 }
 
 fn holding(t: &Table, owner: Address, token: Address) -> Option<u64> {
-    let page = HoldingsPage::decode(&t.get(&holdings_key(&owner.0.0, 0)).unwrap()?).unwrap();
+    let page = HoldingsPage::decode(&t.get(&holdings_key(&owner.0.0, 0)).unwrap()?, t.records).unwrap();
     page.holdings.iter().find(|h| h.token == token.0.0).map(|h| U256::from_be_slice(&h.amount).to::<u64>())
 }
 
@@ -258,6 +279,99 @@ async fn tables_reopen_and_catch_up_after_restarts() {
         .collect();
     left.sort();
     assert_eq!(left, vec![format!("accounts-{}", epochs.0), format!("holdings-{}", epochs.1)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_nfts_uri_is_read_once_when_it_comes_to_its_owner() {
+    let uris = Arc::new(Uris::default());
+    let w = World { caller: uris.clone(), ..world() };
+    let (owner, collection, token) = (Address::repeat_byte(1), Address::repeat_byte(0xc0), Address::repeat_byte(0xa0));
+    let delta = |token, token_type, id: Option<u64>, amount: i64, number| BalanceDelta {
+        chain_id: ChainId::evm(CHAIN),
+        owner,
+        token_address: token,
+        token_id: id.map(U256::from),
+        token_type,
+        delta: I256::try_from(amount).unwrap(),
+        block_number: number,
+    };
+    let apply_deltas = |number: u64, deltas: Vec<BalanceDelta>| {
+        let block = IndexedBlock {
+            chain_id: ChainId::evm(CHAIN),
+            number,
+            hash: hash(number, 0),
+            parent_hash: hash(number - 1, 0),
+            timestamp: 1_000 + number,
+            transfers: Vec::new(),
+            deltas,
+        };
+        w.store.apply(std::slice::from_ref(&block), &state(number, 0), 0).unwrap();
+        block.hash
+    };
+    let uris_of = |t: &Table| -> Vec<(u64, Option<String>)> {
+        let page = HoldingsPage::decode(&t.get(&holdings_key(&owner.0.0, 0)).unwrap().unwrap(), t.records).unwrap();
+        page.holdings
+            .iter()
+            .filter(|h| h.kind == HoldingKind::Erc721)
+            .map(|h| (U256::from_be_slice(&h.id).to::<u64>(), h.uri.clone()))
+            .collect()
+    };
+
+    let h1 = apply_deltas(
+        1,
+        vec![delta(collection, TokenType::Erc721, Some(5), 1, 1), delta(token, TokenType::Erc20, None, 100, 1)],
+    );
+    let r = run(&w);
+    let t = r.at(TableKind::Holdings, 1, h1).await;
+    assert_eq!(uris_of(&t), vec![(5, Some("ipfs://QmUris/5".to_owned()))]);
+    assert_eq!(uris.calls.load(Ordering::SeqCst), 1);
+
+    // the owner's pages are written again for an ERC-20: the item's URI is the one they had
+    let h2 = apply_deltas(2, vec![delta(token, TokenType::Erc20, None, 1, 2)]);
+    let t = r.at(TableKind::Holdings, 2, h2).await;
+    assert_eq!(uris_of(&t), vec![(5, Some("ipfs://QmUris/5".to_owned()))]);
+    assert_eq!(uris.calls.load(Ordering::SeqCst), 1, "not read again");
+
+    // a new item's is read when it comes
+    let h3 = apply_deltas(3, vec![delta(collection, TokenType::Erc721, Some(6), 1, 3)]);
+    let t = r.at(TableKind::Holdings, 3, h3).await;
+    assert_eq!(uris_of(&t), vec![(5, Some("ipfs://QmUris/5".to_owned())), (6, Some("ipfs://QmUris/6".to_owned()))]);
+    assert_eq!(uris.calls.load(Ordering::SeqCst), 2);
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_holdings_table_laid_out_before_is_built_again() {
+    let w = world();
+    let (owner, token) = (Address::repeat_byte(1), Address::repeat_byte(0xa0));
+    let h1 = apply(&w, 1, 0, &[(owner, 10, 1)], &[(owner, token, 500)]);
+    let r = run(&w);
+    let (accounts_table, holdings_table) =
+        (r.at(TableKind::Accounts, 1, h1).await, r.at(TableKind::Holdings, 1, h1).await);
+    let epochs = (accounts_table.epoch, holdings_table.epoch);
+    let dirs = (accounts_table.dir().to_owned(), holdings_table.dir().to_owned());
+    drop((accounts_table, holdings_table));
+    r.stop().await;
+
+    // both on disk as tables were before they recorded their records' layout
+    megarpc_private::table::write_manifest_as_before(&dirs.0).unwrap();
+    megarpc_private::table::write_manifest_as_before(&dirs.1).unwrap();
+    let r = run(&w);
+    let mut rebuilt = None;
+    for _ in 0..600 {
+        if let Some(t) = r.tables.table(TableKind::Holdings).filter(|t| t.records == TableKind::Holdings.records()) {
+            rebuilt = Some(t);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let holdings_table = rebuilt.expect("the holdings table built again");
+    assert_ne!(holdings_table.epoch, epochs.1);
+    assert_eq!(holding(&holdings_table, owner, token), Some(500));
+    // accounts are laid out as they were: that table is kept
+    let accounts_table = r.at(TableKind::Accounts, 1, h1).await;
+    assert_eq!((accounts_table.epoch, accounts_table.records), (epochs.0, TableKind::Accounts.records()));
+    r.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

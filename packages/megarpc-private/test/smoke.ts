@@ -17,6 +17,15 @@ const pub = createPublicClient({ chain: devChain, transport, pollingInterval: 25
 const wallet = createWalletClient({ chain: devChain, transport, account });
 const node = createPublicClient({ chain: devChain, transport: http() });
 
+// the status, answered by the client itself: the dev account registered by its first lookup
+const status = provider.status(account.address);
+assert.equal(status.address?.registered, true);
+assert.equal(status.address?.canQuery, true);
+assert.equal(status.poolTarget, 48);
+assert.deepEqual(await provider.request({ method: "megarpc_privateStatus", params: { address: account.address } }), status);
+assert.throws(() => provider.status("0x12"), (e: { code?: number }) => e.code === -32602);
+console.log("status: ok");
+
 // balance and nonce, by PIR, as the node has them
 const indexed = async () => {
   const [p, n] = await Promise.all([pub.getBalance({ address: account.address }), node.getBalance({ address: account.address })]);

@@ -70,6 +70,18 @@ pub enum Error {
     Store(#[from] megarpc_store::StoreError),
     #[error(transparent)]
     Backend(#[from] megarpc_types::BackendError),
+    #[error("token metadata: {0}")]
+    Metadata(String),
+}
+
+impl From<megarpc_metadata::MetadataError> for Error {
+    fn from(e: megarpc_metadata::MetadataError) -> Self {
+        match e {
+            megarpc_metadata::MetadataError::Backend(e) => Self::Backend(e),
+            megarpc_metadata::MetadataError::Store(e) => Self::Store(e),
+            e => Self::Metadata(e.to_string()),
+        }
+    }
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

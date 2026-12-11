@@ -17,7 +17,7 @@ pub mod hot;
 pub use chain::ChainStore;
 pub use cold::{ColdStore, TransferPage};
 pub use holdings::{ActivityEntry, HoldingsStore, StateHoldings};
-pub use hot::{BalanceSource, HotStore, StoreEvent};
+pub use hot::{BalanceSource, HotStore, OwnerHoldings, StoreEvent};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

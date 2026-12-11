@@ -7,7 +7,7 @@ use std::time::Duration;
 use alloy_primitives::B256;
 use eyre::{Result, eyre};
 use helios_consensus_core::consensus_spec::ConsensusSpec;
-use helios_consensus_core::types::{Bootstrap, FinalityUpdate, Update};
+use helios_consensus_core::types::{Bootstrap, FinalityUpdate, OptimisticUpdate, Update};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tree_hash::TreeHash;
@@ -90,6 +90,15 @@ impl BeaconApi {
     /// checkpoint it proves.
     pub async fn finality_update<S: ConsensusSpec>(&self) -> Result<FinalityUpdate<S>> {
         let data: Data<FinalityUpdate<S>> = self.get("/eth/v1/beacon/light_client/finality_update").await?;
+        Ok(data.data)
+    }
+
+    /// The newest optimistic update: the newest head the sync committee
+    /// signed. A finality update's attested head can lag it by up to an
+    /// epoch: some endpoints keep serving one finality update until the next
+    /// checkpoint is finalized.
+    pub async fn optimistic_update<S: ConsensusSpec>(&self) -> Result<OptimisticUpdate<S>> {
+        let data: Data<OptimisticUpdate<S>> = self.get("/eth/v1/beacon/light_client/optimistic_update").await?;
         Ok(data.data)
     }
 

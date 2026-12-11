@@ -15,6 +15,7 @@ use std::time::Duration;
 use alloy_primitives::B256;
 use alloy_rpc_types_engine::{ForkchoiceState, PayloadStatusEnum};
 use futures::future::BoxFuture;
+use megarpc_types::ChainId;
 use reth_node_api::{ConsensusEngineHandle, ExecutionPayload, PayloadTypes};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -113,8 +114,10 @@ async fn submit<T: PayloadTypes>(
 
 /// Follows `primary`, and `fallback` while the primary hasn't produced a
 /// new head for `stall_after`. The chain is reported unhealthy while
-/// following the fallback or while both are stalled.
+/// following the fallback or while both are stalled; a stall is logged when
+/// it starts and when it ends.
 pub fn select_heads(
+    chain: ChainId,
     primary: (String, watch::Receiver<Option<Heads>>),
     fallback: Option<(String, watch::Receiver<Option<Heads>>)>,
     stall_after: Duration,
@@ -131,6 +134,7 @@ pub fn select_heads(
             Some(_) => format!("head source {primary_name} stalled; following {fallback_name}"),
             None => format!("head source {primary_name} stalled"),
         };
+        let mut stall = Stall { chain, source: primary_name, problem, status, logged: false };
         let mut primary_at = Instant::now();
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         loop {
@@ -141,20 +145,20 @@ pub fn select_heads(
                         return;
                     }
                     if let Some(heads) = *primary.borrow_and_update() {
+                        stall.ended(primary_at.elapsed());
                         primary_at = Instant::now();
                         tx.send_replace(Some(heads));
-                        status.set_head_problem(None);
                     }
                 }
                 Some(changed) = async { Some(fallback.as_mut()?.changed().await) }, if stalled => {
                     if changed.is_ok() && let Some(heads) = *fallback.as_mut().expect("selected").borrow_and_update() {
-                        status.set_head_problem(Some(problem.clone()));
+                        stall.ongoing(primary_at.elapsed());
                         tx.send_replace(Some(heads));
                     }
                 }
                 _ = tick.tick() => {
                     if stalled {
-                        status.set_head_problem(Some(problem.clone()));
+                        stall.ongoing(primary_at.elapsed());
                     }
                 }
             }
@@ -166,6 +170,33 @@ pub fn select_heads(
     rx
 }
 
+/// A stalled head source, as the chain's health states it and the log
+/// records it: once when it stalls, once when it's back.
+struct Stall {
+    chain: ChainId,
+    source: String,
+    problem: String,
+    status: Arc<ChainStatus>,
+    logged: bool,
+}
+
+impl Stall {
+    /// `quiet` is how long the source has gone without a new head.
+    fn ongoing(&mut self, quiet: Duration) {
+        if !std::mem::replace(&mut self.logged, true) {
+            tracing::warn!(chain = %self.chain, quiet_secs = quiet.as_secs(), "{}", self.problem);
+        }
+        self.status.set_head_problem(Some(self.problem.clone()));
+    }
+
+    fn ended(&mut self, quiet: Duration) {
+        if std::mem::take(&mut self.logged) {
+            tracing::info!(chain = %self.chain, quiet_secs = quiet.as_secs(), "head source {} is back", self.source);
+        }
+        self.status.set_head_problem(None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,12 +206,38 @@ mod tests {
         Some(Heads { head: hash, safe: hash, finalized: hash })
     }
 
+    /// Log output, shared with the subscriber writing it.
+    #[derive(Clone, Default)]
+    struct Logs(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logs {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Logs {
+        fn count(&self, text: &str) -> usize {
+            String::from_utf8_lossy(&self.0.lock().unwrap()).matches(text).count()
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn falls_back_while_the_primary_stalls() {
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        let _logging = tracing::subscriber::set_default(subscriber);
         let status = Arc::new(ChainStatus::new(0));
         let (primary_tx, primary) = watch::channel(None);
         let (fallback_tx, fallback) = watch::channel(None);
         let mut selected = select_heads(
+            ChainId::ETHEREUM,
             ("helios".into(), primary),
             Some(("rpc_follow".into(), fallback)),
             Duration::from_secs(60),
@@ -205,11 +262,16 @@ mod tests {
         fallback_tx.send_replace(heads(3));
         selected.changed().await.unwrap();
         assert_eq!(*selected.borrow_and_update(), heads(3));
+        // Logged once, though the stall is restated with every check and fallback head.
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(logs.count("head source helios stalled; following rpc_follow"), 1);
 
         // The primary comes back.
         primary_tx.send_replace(heads(4));
         selected.changed().await.unwrap();
         assert_eq!(*selected.borrow_and_update(), heads(4));
         assert_eq!(status.head_problem(), None);
+        assert_eq!(logs.count("head source helios is back"), 1);
+        assert_eq!(logs.count("head source helios stalled"), 1);
     }
 }

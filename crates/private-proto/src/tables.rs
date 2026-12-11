@@ -3,7 +3,11 @@
 //! - **Accounts**: key `keccak256(address)` (the node's own hashed-state key), value an
 //!   [`AccountRecord`].
 //! - **Holdings**: key `keccak256("megarpc-private/holdings" ‖ owner ‖ page)`, value a
-//!   [`HoldingsPage`] of up to [`HOLDINGS_PER_PAGE`] token holdings and the owner's page count.
+//!   [`HoldingsPage`] of up to [`HOLDINGS_PER_PAGE`] token holdings, each token's metadata and the
+//!   owner's page count.
+//!
+//! A table says how its records are laid out ([`TableKind::records`], published in its params),
+//! so a client reads a table built before a layout changed while its successor is built.
 //!
 //! A key's bucket is where its top 32 bits fall among the table's buckets (the only thing a lookup
 //! reveals about it, about log2(buckets) bits). Inside
@@ -26,8 +30,22 @@ pub enum TableKind {
     Holdings,
 }
 
+/// How accounts records are laid out.
+pub const ACCOUNTS_RECORDS: u8 = 1;
+/// How holdings pages are laid out: 1 lists holdings alone, 2 also each token's decimals, symbol
+/// and name and each NFT's URI.
+pub const HOLDINGS_RECORDS: u8 = 2;
+
 impl TableKind {
     pub const ALL: [Self; 2] = [Self::Accounts, Self::Holdings];
+
+    /// How a table of this kind built now lays out its records.
+    pub const fn records(self) -> u8 {
+        match self {
+            Self::Accounts => ACCOUNTS_RECORDS,
+            Self::Holdings => HOLDINGS_RECORDS,
+        }
+    }
 
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -100,6 +118,16 @@ fn trim(be: &[u8]) -> &[u8] {
     &be[start..]
 }
 
+/// `text` (at most `max` bytes) after its length.
+fn put_text(out: &mut Vec<u8>, text: &str, max: usize) -> Result<()> {
+    if text.len() > max {
+        return Err(Error::Encoding("text longer than its field"));
+    }
+    out.push(text.len() as u8);
+    out.extend_from_slice(text.as_bytes());
+    Ok(())
+}
+
 struct Reader<'a> {
     bytes: &'a [u8],
 }
@@ -140,6 +168,23 @@ impl<'a> Reader<'a> {
         out.copy_from_slice(self.take(N)?);
         Ok(out)
     }
+
+    fn text(&mut self, max: usize) -> Result<String> {
+        let n = self.u8()? as usize;
+        if n > max {
+            return Err(Error::Encoding("text longer than its field"));
+        }
+        String::from_utf8(self.take(n)?.to_vec()).map_err(|_| Error::Encoding("text that isn't UTF-8"))
+    }
+
+    fn kind(&mut self) -> Result<HoldingKind> {
+        Ok(match self.u8()? {
+            1 => HoldingKind::Erc20,
+            2 => HoldingKind::Erc721,
+            3 => HoldingKind::Erc1155,
+            _ => return Err(Error::Encoding("unknown holding kind")),
+        })
+    }
 }
 
 impl AccountRecord {
@@ -172,6 +217,12 @@ impl AccountRecord {
 
 /// Holdings an owner's page lists at most.
 pub const HOLDINGS_PER_PAGE: usize = 16;
+/// Bytes a page takes at most (encoded), so a page always fits a bin with room for others: a page
+/// lists fewer holdings when theirs are long.
+pub const PAGE_BYTES: usize = 1536;
+/// The longest NFT URI a page carries, in bytes (a longer one, as a `data:` URI holding the
+/// metadata itself is, isn't carried).
+pub const URI_MAX: usize = 200;
 
 /// Pages an owner has at most: page numbers are 16 bits.
 pub const MAX_HOLDINGS_PAGES: usize = u16::MAX as usize;
@@ -182,6 +233,42 @@ pub enum HoldingKind {
     Erc20 = 1,
     Erc721 = 2,
     Erc1155 = 3,
+}
+
+/// The longest symbol a holdings page carries, in bytes.
+pub const SYMBOL_MAX: usize = 16;
+/// The longest name a holdings page carries, in bytes.
+pub const NAME_MAX: usize = 32;
+
+/// A token contract's metadata, as a holdings page carries it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TokenMeta {
+    pub decimals: u8,
+    /// At most [`SYMBOL_MAX`] bytes.
+    pub symbol: String,
+    /// At most [`NAME_MAX`] bytes.
+    pub name: String,
+}
+
+impl TokenMeta {
+    /// A contract's metadata as a page carries it: control characters left out, surrounding
+    /// whitespace trimmed, and the symbol and name cut to [`SYMBOL_MAX`] and [`NAME_MAX`] bytes
+    /// at a character.
+    pub fn new(decimals: u8, symbol: &str, name: &str) -> Self {
+        Self { decimals, symbol: clean(symbol, SYMBOL_MAX), name: clean(name, NAME_MAX) }
+    }
+}
+
+/// `s` without control characters or surrounding whitespace, cut to `max` bytes at a character.
+fn clean(s: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in s.trim().chars().filter(|c| !c.is_control()) {
+        if out.len() + c.len_utf8() > max {
+            break;
+        }
+        out.push(c);
+    }
+    out.trim_end().to_owned()
 }
 
 /// One holding.
@@ -196,6 +283,31 @@ pub struct Holding {
     pub amount: Vec<u8>,
     /// The block an ERC-721 token was acquired at (0 for the others).
     pub acquired: u64,
+    /// The token contract's metadata, if known (never in a table laid out before pages carried
+    /// it). Every holding of one token on a page has the same.
+    pub meta: Option<TokenMeta>,
+    /// An NFT's URI as its contract gives it (ERC-721 `tokenURI`, ERC-1155 `uri`, whose `{id}`
+    /// the reader fills in), if it has one of at most [`URI_MAX`] bytes.
+    pub uri: Option<String>,
+}
+
+/// An NFT URI as a page carries it: surrounding whitespace trimmed, and none at all if it's empty,
+/// longer than [`URI_MAX`] bytes or holds control characters (cutting it would point elsewhere).
+pub fn clean_uri(uri: &str) -> Option<String> {
+    let uri = uri.trim();
+    (!uri.is_empty() && uri.len() <= URI_MAX && !uri.chars().any(char::is_control)).then(|| uri.to_owned())
+}
+
+/// The part of `a` and `b` they share at the start, cut at a character.
+fn common_prefix<'a>(a: &'a str, b: &str) -> &'a str {
+    let mut end = 0;
+    for ((i, x), y) in a.char_indices().zip(b.chars()) {
+        if x != y {
+            break;
+        }
+        end = i + x.len_utf8();
+    }
+    &a[..end]
 }
 
 /// A page of an owner's holdings.
@@ -207,26 +319,139 @@ pub struct HoldingsPage {
 }
 
 impl HoldingsPage {
+    /// The page laid out as [`HOLDINGS_RECORDS`] says: the page count, the tokens on the page
+    /// with their metadata, then the holdings, each naming its token by its place in that list.
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.holdings.len() > HOLDINGS_PER_PAGE {
             return Err(Error::Encoding("too many holdings for a page"));
         }
+        // each token once, with the start its NFTs' URIs on the page share
+        let mut tokens: Vec<(&[u8; 20], &Option<TokenMeta>, Option<&str>)> = Vec::new();
+        let mut index = Vec::with_capacity(self.holdings.len());
+        for h in &self.holdings {
+            let i = match tokens.iter().position(|(t, _, _)| **t == h.token) {
+                Some(i) => i,
+                None => {
+                    tokens.push((&h.token, &h.meta, None));
+                    tokens.len() - 1
+                }
+            };
+            if let Some(uri) = &h.uri {
+                let prefix = &mut tokens[i].2;
+                *prefix = Some(prefix.map_or(uri.as_str(), |p| common_prefix(p, uri)));
+            }
+            index.push(i as u8);
+        }
         let mut out = Vec::new();
         out.extend_from_slice(&self.pages.to_le_bytes());
+        out.push(tokens.len() as u8);
+        for (token, meta, prefix) in &tokens {
+            out.extend_from_slice(*token);
+            match meta {
+                Some(m) => {
+                    out.push(1);
+                    out.push(m.decimals);
+                    put_text(&mut out, &m.symbol, SYMBOL_MAX)?;
+                    put_text(&mut out, &m.name, NAME_MAX)?;
+                }
+                None => out.push(0),
+            }
+            put_text(&mut out, prefix.unwrap_or_default(), URI_MAX)?;
+        }
         out.push(self.holdings.len() as u8);
-        for h in &self.holdings {
+        for (h, i) in self.holdings.iter().zip(index) {
+            out.push(i);
             out.push(h.kind as u8);
-            out.extend_from_slice(&h.token);
             put_number(&mut out, &h.id)?;
             match h.kind {
                 HoldingKind::Erc721 => out.extend_from_slice(&h.acquired.to_le_bytes()),
                 _ => put_number(&mut out, &h.amount)?,
             }
+            if h.kind != HoldingKind::Erc20 {
+                // none, or the rest of the URI after the token's shared start (one more than its
+                // length)
+                match &h.uri {
+                    Some(uri) => {
+                        let rest = &uri[tokens[usize::from(i)].2.unwrap_or_default().len()..];
+                        if uri.len() > URI_MAX {
+                            return Err(Error::Encoding("a URI longer than its field"));
+                        }
+                        out.push(rest.len() as u8 + 1);
+                        out.extend_from_slice(rest.as_bytes());
+                    }
+                    None => out.push(0),
+                }
+            }
         }
         Ok(out)
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
+    /// A page laid out as `records` says (a table's [`crate::wire::TableParams::records`]).
+    pub fn decode(bytes: &[u8], records: u8) -> Result<Self> {
+        match records {
+            1 => Self::decode_bare(bytes),
+            HOLDINGS_RECORDS => Self::decode_with_meta(bytes),
+            _ => Err(Error::Encoding("an unknown holdings layout")),
+        }
+    }
+
+    fn decode_with_meta(bytes: &[u8]) -> Result<Self> {
+        let mut r = Reader { bytes };
+        let pages = r.u16()?;
+        let n_tokens = r.u8()? as usize;
+        if n_tokens > HOLDINGS_PER_PAGE {
+            return Err(Error::Encoding("too many tokens for a page"));
+        }
+        let mut tokens = Vec::with_capacity(n_tokens);
+        for _ in 0..n_tokens {
+            let token: [u8; 20] = r.array()?;
+            let meta = match r.u8()? {
+                0 => None,
+                1 => Some(TokenMeta { decimals: r.u8()?, symbol: r.text(SYMBOL_MAX)?, name: r.text(NAME_MAX)? }),
+                _ => return Err(Error::Encoding("unknown token metadata")),
+            };
+            let prefix = r.text(URI_MAX)?;
+            tokens.push((token, meta, prefix));
+        }
+        let n = r.u8()? as usize;
+        if n > HOLDINGS_PER_PAGE {
+            return Err(Error::Encoding("too many holdings for a page"));
+        }
+        let mut holdings = Vec::with_capacity(n);
+        for _ in 0..n {
+            let (token, meta, prefix) =
+                tokens.get(r.u8()? as usize).ok_or(Error::Encoding("a token not on the page"))?;
+            let kind = r.kind()?;
+            let id = r.number()?;
+            let (amount, acquired) = match kind {
+                HoldingKind::Erc721 => (Vec::new(), u64::from_le_bytes(r.array()?)),
+                _ => (r.number()?, 0),
+            };
+            let uri = match kind {
+                HoldingKind::Erc20 => None,
+                _ => match r.u8()? {
+                    0 => None,
+                    n => {
+                        let rest = std::str::from_utf8(r.take(usize::from(n - 1))?)
+                            .map_err(|_| Error::Encoding("text that isn't UTF-8"))?;
+                        let uri = format!("{prefix}{rest}");
+                        if uri.len() > URI_MAX {
+                            return Err(Error::Encoding("a URI longer than its field"));
+                        }
+                        Some(uri)
+                    }
+                },
+            };
+            holdings.push(Holding { kind, token: *token, id, amount, acquired, meta: meta.clone(), uri });
+        }
+        if !r.bytes.is_empty() {
+            return Err(Error::Encoding("trailing bytes"));
+        }
+        Ok(Self { pages, holdings })
+    }
+
+    /// A page laid out before pages carried token metadata.
+    fn decode_bare(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader { bytes };
         let pages = r.u16()?;
         let n = r.u8()? as usize;
@@ -235,19 +460,14 @@ impl HoldingsPage {
         }
         let mut holdings = Vec::with_capacity(n);
         for _ in 0..n {
-            let kind = match r.u8()? {
-                1 => HoldingKind::Erc20,
-                2 => HoldingKind::Erc721,
-                3 => HoldingKind::Erc1155,
-                _ => return Err(Error::Encoding("unknown holding kind")),
-            };
+            let kind = r.kind()?;
             let token = r.array()?;
             let id = r.number()?;
             let (amount, acquired) = match kind {
                 HoldingKind::Erc721 => (Vec::new(), u64::from_le_bytes(r.array()?)),
                 _ => (r.number()?, 0),
             };
-            holdings.push(Holding { kind, token, id, amount, acquired });
+            holdings.push(Holding { kind, token, id, amount, acquired, meta: None, uri: None });
         }
         if !r.bytes.is_empty() {
             return Err(Error::Encoding("trailing bytes"));
@@ -255,20 +475,34 @@ impl HoldingsPage {
         Ok(Self { pages, holdings })
     }
 
-    /// Splits an owner's holdings (sorted) into pages, [`MAX_HOLDINGS_PAGES`] at most: an owner with
-    /// more has the first that many pages' worth listed, where a page number past 16 bits would
-    /// wrap onto page 0, which holds the page count.
-    pub fn paginate(mut holdings: Vec<Holding>) -> Vec<Self> {
+    /// Splits an owner's holdings (sorted) into pages of at most [`HOLDINGS_PER_PAGE`] holdings
+    /// and [`PAGE_BYTES`] bytes, [`MAX_HOLDINGS_PAGES`] at most: an owner with more has the first
+    /// that many pages' worth listed, where a page number past 16 bits would wrap onto page 0,
+    /// which holds the page count.
+    pub fn paginate(mut holdings: Vec<Holding>) -> Result<Vec<Self>> {
         holdings.sort();
-        holdings.truncate(MAX_HOLDINGS_PAGES * HOLDINGS_PER_PAGE);
-        let pages = holdings.len().div_ceil(HOLDINGS_PER_PAGE).max(1);
-        let pages = u16::try_from(pages).expect("at most MAX_HOLDINGS_PAGES");
-        let mut out: Vec<Self> =
-            holdings.chunks(HOLDINGS_PER_PAGE).map(|c| Self { pages, holdings: c.to_vec() }).collect();
-        if out.is_empty() {
-            out.push(Self { pages: 1, holdings: Vec::new() });
+        let mut out: Vec<Self> = Vec::new();
+        let mut page = Self::default();
+        for h in holdings {
+            page.holdings.push(h);
+            if page.holdings.len() > HOLDINGS_PER_PAGE || page.encode()?.len() > PAGE_BYTES {
+                let h = page.holdings.pop().expect("just pushed");
+                if page.holdings.is_empty() {
+                    return Err(Error::Encoding("a holding too large for a page"));
+                }
+                if out.len() + 1 == MAX_HOLDINGS_PAGES {
+                    break;
+                }
+                out.push(std::mem::take(&mut page));
+                page.holdings.push(h);
+            }
         }
-        out
+        out.push(page);
+        let pages = u16::try_from(out.len()).expect("at most MAX_HOLDINGS_PAGES");
+        for p in &mut out {
+            p.pages = pages;
+        }
+        Ok(out)
     }
 }
 
@@ -437,21 +671,150 @@ mod tests {
                 id: if i % 3 == 0 { vec![i + 1] } else { vec![] },
                 amount: if i % 3 == 0 { vec![] } else { vec![i, 1] },
                 acquired: if i % 3 == 0 { u64::from(i) * 7 } else { 0 },
+                meta: (i % 2 == 0).then(|| TokenMeta::new(i, &format!("T{i}"), &format!("Token {i}"))),
+                uri: (i % 3 == 0).then(|| format!("https://t{i}.example/{}", i + 1)),
             })
             .collect();
-        let pages = HoldingsPage::paginate(holdings.clone());
+        let pages = HoldingsPage::paginate(holdings.clone()).unwrap();
         assert_eq!(pages.len(), 2);
         assert!(pages.iter().all(|p| p.pages == 2));
         let mut back = Vec::new();
         for p in &pages {
-            let decoded = HoldingsPage::decode(&p.encode().unwrap()).unwrap();
+            let decoded = HoldingsPage::decode(&p.encode().unwrap(), HOLDINGS_RECORDS).unwrap();
             assert_eq!(&decoded, p);
             back.extend(decoded.holdings);
         }
         let mut sorted = holdings;
         sorted.sort();
         assert_eq!(back, sorted);
-        assert_eq!(HoldingsPage::paginate(vec![]), vec![HoldingsPage { pages: 1, holdings: vec![] }]);
+        assert_eq!(HoldingsPage::paginate(vec![]).unwrap(), vec![HoldingsPage { pages: 1, holdings: vec![] }]);
+    }
+
+    #[test]
+    fn a_pages_tokens_carry_their_metadata_once() {
+        let meta = TokenMeta::new(0, "BAYC", "BoredApeYachtClub");
+        let holdings: Vec<Holding> = (1..=12u8)
+            .map(|i| Holding {
+                kind: HoldingKind::Erc721,
+                token: [7; 20],
+                id: vec![i],
+                amount: vec![],
+                acquired: 100,
+                meta: Some(meta.clone()),
+                uri: Some(format!("ipfs://QmBayc/{i}")),
+            })
+            .collect();
+        let page = HoldingsPage { pages: 1, holdings };
+        let bytes = page.encode().unwrap();
+        // the collection's address, metadata and the start its URIs share once, then twelve
+        // holdings naming it by its place, each with the rest of its URI
+        let token = 20 + 1 + 1 + (1 + 4) + (1 + 17) + (1 + "ipfs://QmBayc/".len());
+        let holding = 1 + 1 + 2 + 8 + 1;
+        let rests = 9 + 3 * 2;
+        assert_eq!(bytes.len(), 2 + 1 + token + 1 + 12 * holding + rests);
+        assert_eq!(HoldingsPage::decode(&bytes, HOLDINGS_RECORDS).unwrap(), page);
+        // a holding naming a token not on the page is refused
+        let mut bad = bytes.clone();
+        bad[2 + 1 + token + 1] = 1;
+        assert!(HoldingsPage::decode(&bad, HOLDINGS_RECORDS).is_err());
+    }
+
+    #[test]
+    fn pages_list_fewer_holdings_when_theirs_are_long() {
+        // NFTs of 40 collections, each with a long URI of its own and a full name and symbol
+        let holdings: Vec<Holding> = (0..40u8)
+            .map(|i| Holding {
+                kind: HoldingKind::Erc721,
+                token: [i; 20],
+                id: vec![1, i, i, i],
+                amount: vec![],
+                acquired: 1,
+                meta: Some(TokenMeta::new(0, &"S".repeat(SYMBOL_MAX), &"N".repeat(NAME_MAX))),
+                uri: Some(format!("https://collection-{i}.example/{}", "x".repeat(URI_MAX - 40))),
+            })
+            .collect();
+        let pages = HoldingsPage::paginate(holdings.clone()).unwrap();
+        assert!(pages.len() > 40usize.div_ceil(HOLDINGS_PER_PAGE), "{} pages", pages.len());
+        let mut back = Vec::new();
+        for p in &pages {
+            let bytes = p.encode().unwrap();
+            assert!(bytes.len() <= PAGE_BYTES, "{} bytes", bytes.len());
+            assert_eq!(usize::from(p.pages), pages.len());
+            back.extend(HoldingsPage::decode(&bytes, HOLDINGS_RECORDS).unwrap().holdings);
+        }
+        assert_eq!(back, holdings);
+    }
+
+    #[test]
+    fn nft_uris_are_carried_whole_or_not_at_all() {
+        assert_eq!(clean_uri("  ipfs://Qm/1.json \n").as_deref(), Some("ipfs://Qm/1.json"));
+        assert_eq!(clean_uri("https://x.example/{id}.json").as_deref(), Some("https://x.example/{id}.json"));
+        assert_eq!(clean_uri(""), None);
+        assert_eq!(clean_uri("ipfs://Qm/\u{0}1"), None, "control characters");
+        let data = format!("data:application/json;base64,{}", "A".repeat(URI_MAX));
+        assert_eq!(clean_uri(&data), None, "too long to carry, and never cut");
+    }
+
+    #[test]
+    fn pages_laid_out_before_metadata_still_read() {
+        // as layout 1 wrote a page: count, then kind, token, id, amount per holding
+        let mut bytes = vec![1, 0, 2];
+        bytes.extend([1]);
+        bytes.extend([5; 20]);
+        bytes.extend([0, 1, 9]);
+        bytes.extend([2]);
+        bytes.extend([6; 20]);
+        bytes.extend([1, 4]);
+        bytes.extend(77u64.to_le_bytes());
+        let page = HoldingsPage::decode(&bytes, 1).unwrap();
+        assert_eq!(
+            page.holdings,
+            vec![
+                Holding {
+                    kind: HoldingKind::Erc20,
+                    token: [5; 20],
+                    id: vec![],
+                    amount: vec![9],
+                    acquired: 0,
+                    meta: None,
+                    uri: None
+                },
+                Holding {
+                    kind: HoldingKind::Erc721,
+                    token: [6; 20],
+                    id: vec![4],
+                    amount: vec![],
+                    acquired: 77,
+                    meta: None,
+                    uri: None
+                },
+            ]
+        );
+        assert!(HoldingsPage::decode(&bytes, 3).is_err());
+    }
+
+    #[test]
+    fn symbols_and_names_are_cleaned_and_capped() {
+        let m = TokenMeta::new(18, "  USDC\u{0}\n ", "Visit https://claim-your-airdrop.example to claim");
+        assert_eq!(m.symbol, "USDC");
+        assert_eq!(m.name, "Visit https://claim-your-airdrop");
+        assert!(m.name.len() <= NAME_MAX);
+        // cut at a character, never inside one
+        let m = TokenMeta::new(0, "ΑΒΓΔΕΖΗΘΙ", "");
+        assert_eq!(m.symbol, "ΑΒΓΔΕΖΗΘ");
+        assert_eq!(m.symbol.len(), 16);
+        // a page carrying a longer one (not made by TokenMeta::new) isn't encoded
+        let long = TokenMeta { decimals: 0, symbol: "S".repeat(SYMBOL_MAX + 1), name: String::new() };
+        let holding = Holding {
+            kind: HoldingKind::Erc20,
+            token: [1; 20],
+            id: vec![],
+            amount: vec![1],
+            acquired: 0,
+            meta: Some(long),
+            uri: None,
+        };
+        assert!(HoldingsPage { pages: 1, holdings: vec![holding] }.encode().is_err());
     }
 
     #[test]
@@ -461,10 +824,18 @@ mod tests {
             .map(|i| {
                 let mut token = [0; 20];
                 token[..4].copy_from_slice(&i.to_be_bytes());
-                Holding { kind: HoldingKind::Erc20, token, id: vec![], amount: vec![1], acquired: 0 }
+                Holding {
+                    kind: HoldingKind::Erc20,
+                    token,
+                    id: vec![],
+                    amount: vec![1],
+                    acquired: 0,
+                    meta: None,
+                    uri: None,
+                }
             })
             .collect();
-        let pages = HoldingsPage::paginate(holdings);
+        let pages = HoldingsPage::paginate(holdings).unwrap();
         assert_eq!(pages.len(), MAX_HOLDINGS_PAGES);
         assert!(pages.iter().all(|p| usize::from(p.pages) == MAX_HOLDINGS_PAGES));
         // the last listed holding is the last of the first pages, in order

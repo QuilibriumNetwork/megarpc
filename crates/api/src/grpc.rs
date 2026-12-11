@@ -305,6 +305,7 @@ impl ChainService for GrpcApi {
                     name: c.name,
                     adapter: c.adapter,
                     is_healthy: c.is_healthy,
+                    health_detail: c.health_detail,
                     last_block: c.last_block,
                     is_syncing: c.is_syncing,
                 })

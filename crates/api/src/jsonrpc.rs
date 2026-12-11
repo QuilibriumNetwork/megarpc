@@ -405,6 +405,7 @@ fn megarpc_list_chains(svc: &QueryService) -> RpcResult {
                     "name": c.name,
                     "adapter": c.adapter,
                     "isHealthy": c.is_healthy,
+                    "healthDetail": c.health_detail,
                     "lastBlock": c.last_block,
                     "isSyncing": c.is_syncing,
                 })

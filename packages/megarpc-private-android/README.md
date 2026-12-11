@@ -41,6 +41,10 @@ every minute or so, e.g. from WorkManager; never on demand for a waiting request
 `client.exportState()` (registrations, tokens and their secrets) encrypted with the Android
 Keystore between launches, restoring it with `importState`.
 
+`client.status(address)` says whether private queries can go out yet (tokens ready and waiting,
+`readyBy`, and for the address `registered` and `canQuery`), from the client's own state: it sends
+nothing and spends nothing. `megarpc_privateStatus` answers the same over JSON-RPC.
+
 Versions: OkHttp 4.12 (OkHttp 5 needs compileSdk 37, past what Android Gradle plugin 8.13
 supports); the tests use web3j 4.12.3 (web3j 5 brings Jackson 3, which doesn't dex at minSdk 24,
 and 6 brings OkHttp 5).

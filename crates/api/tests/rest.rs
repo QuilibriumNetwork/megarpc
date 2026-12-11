@@ -31,7 +31,7 @@ async fn health_and_chains() {
         body,
         json!({ "chains": [{
             "chain_id": 1, "name": "Ethereum", "adapter": "ethereum",
-            "is_healthy": true, "last_block": 3, "is_syncing": false,
+            "is_healthy": true, "health_detail": "indexed 3", "last_block": 3, "is_syncing": false,
         }]})
     );
 }

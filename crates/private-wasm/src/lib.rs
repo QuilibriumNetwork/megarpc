@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use js_sys::{Promise, Uint8Array};
-use megarpc_private_client::{Client, ClientConfig, Error, Platform, Transport};
+use megarpc_private_client::{Client, ClientConfig, Error, Platform, RpcError, Transport};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, future_to_promise};
 
@@ -98,6 +98,17 @@ fn error_value(e: &Error) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
+/// A JSON-RPC error as an object (`code`, `message`, `data`), as EIP-1193 providers throw them.
+fn rpc_error(e: &RpcError) -> Result<JsValue, JsValue> {
+    let err = js_sys::Object::new();
+    js_sys::Reflect::set(&err, &"code".into(), &JsValue::from_f64(e.code as f64))?;
+    js_sys::Reflect::set(&err, &"message".into(), &JsValue::from_str(&e.message))?;
+    if let Some(data) = &e.data {
+        js_sys::Reflect::set(&err, &"data".into(), &to_js(data)?)?;
+    }
+    Ok(err.into())
+}
+
 /// A private-query client for one chain.
 #[wasm_bindgen]
 pub struct PrivateClient {
@@ -153,15 +164,7 @@ impl PrivateClient {
             let params = from_js(&params)?;
             match client.request(&method, params).await {
                 Ok(result) => to_js(&result),
-                Err(e) => {
-                    let err = js_sys::Object::new();
-                    js_sys::Reflect::set(&err, &"code".into(), &JsValue::from_f64(e.code as f64))?;
-                    js_sys::Reflect::set(&err, &"message".into(), &JsValue::from_str(&e.message))?;
-                    if let Some(data) = &e.data {
-                        js_sys::Reflect::set(&err, &"data".into(), &to_js(data)?)?;
-                    }
-                    Err(err.into())
-                }
+                Err(e) => Err(rpc_error(&e)?),
             }
         })
     }
@@ -177,6 +180,16 @@ impl PrivateClient {
     #[wasm_bindgen(js_name = tokensReady)]
     pub fn tokens_ready(&self) -> u32 {
         self.inner.tokens_ready() as u32
+    }
+
+    /// What the client can do now (as `megarpc_privateStatus` answers), and with `address`
+    /// whether a private lookup for it can go out: from its own state, so finding out sends
+    /// nothing and spends nothing.
+    pub fn status(&self, address: Option<String>) -> Result<JsValue, JsValue> {
+        match self.inner.status_json(address.as_deref()) {
+            Ok(status) => to_js(&status),
+            Err(e) => Err(rpc_error(&e)?),
+        }
     }
 
     /// Registrations, tokens and their secrets, for the host to keep (as secrets) between

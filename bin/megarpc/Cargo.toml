@@ -11,6 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
+alloy-primitives.workspace = true
 megarpc-api.workspace = true
 megarpc-chain-eth.workspace = true
 megarpc-chain-gnosis.workspace = true
@@ -35,6 +36,7 @@ megarpc-index.workspace = true
 megarpc-metadata.workspace = true
 megarpc-node-core.workspace = true
 megarpc-private.workspace = true
+megarpc-private-proto.workspace = true
 megarpc-store.workspace = true
 megarpc-types.workspace = true
 
@@ -47,6 +49,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 # examples/replay.rs: each family's EVM configuration.
 alethia-reth-block = { path = "../../vendor/alethia-reth/crates/block" }
 alethia-reth-chainspec = { path = "../../vendor/alethia-reth/crates/chainspec" }

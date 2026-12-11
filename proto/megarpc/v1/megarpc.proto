@@ -226,6 +226,8 @@ message ChainInfo {
   uint64 last_block = 5;
   bool is_syncing = 6;
   string chain = 7;
+  // Why the chain is or isn't healthy: what it's stuck on, or how far it has indexed.
+  string health_detail = 8;
 }
 
 // Holdings messages.

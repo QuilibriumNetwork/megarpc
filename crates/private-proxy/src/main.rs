@@ -5,6 +5,9 @@
 //!
 //! Then point any SDK at `http://127.0.0.1:8546`. Until an anonymous transport is plugged in, it
 //! reaches megarpc directly, which hides nothing; `--allow-direct` says that's intended.
+//!
+//! It logs its token pool as it changes; `megarpc_privateStatus` says the same to a caller (and,
+//! given an address, whether a private lookup for it can go out), without asking megarpc.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,7 +15,7 @@ use std::time::Duration;
 
 use clap::Parser;
 use eyre::WrapErr;
-use megarpc_private_client::{Client, ClientConfig, DirectHttp, NativePlatform};
+use megarpc_private_client::{Client, ClientConfig, DirectHttp, NativePlatform, Status};
 
 #[derive(Parser, Debug)]
 #[command(version, about = "A local JSON-RPC endpoint over megarpc's private queries")]
@@ -62,11 +65,27 @@ fn save(client: &Client, path: &PathBuf) -> eyre::Result<()> {
     Ok(())
 }
 
+/// Logs the token pool: how many are ready, and how many wait for their epoch to close (and for
+/// how much longer at most).
+fn log_pool(status: &Status) {
+    let (ready, waiting) = (status.tokens_ready, status.tokens_waiting);
+    match status.ready_by.filter(|_| waiting > 0) {
+        Some(by) => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            tracing::info!(ready, waiting, ready_in_secs = by.saturating_sub(now), "token pool");
+        }
+        None => tracing::info!(ready, waiting, "token pool"),
+    }
+}
+
 #[tokio::main]
 async fn main() -> eyre::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::fmt().with_env_filter(filter).init();
     let args = Args::parse();
-    let key = std::fs::read(&args.verifying_key).wrap_err_with(|| format!("reading {}", args.verifying_key.display()))?;
+    let key =
+        std::fs::read(&args.verifying_key).wrap_err_with(|| format!("reading {}", args.verifying_key.display()))?;
     let (lo, hi) = args.jitter_ms.split_once(',').ok_or_else(|| eyre::eyre!("--jitter-ms is MIN,MAX"))?;
     let mut cfg = ClientConfig::new(args.chain_id, key);
     cfg.allow_direct = args.allow_direct;
@@ -83,17 +102,27 @@ async fn main() -> eyre::Result<()> {
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let (addr, task) = megarpc_private_proxy::serve(client.clone(), args.listen, stopped).await?;
     tracing::info!(%addr, chain = args.chain_id, "private JSON-RPC proxy listening");
+    if args.api_key.is_none() {
+        tracing::warn!("no API key: no tokens can be issued, so only public requests will be answered");
+    }
 
     // refill the token pool in the background, and keep the state on disk
     let background = {
         let (client, state) = (client.clone(), args.state.clone());
         let every = Duration::from_secs(args.refill_secs.max(1));
         tokio::spawn(async move {
+            let mut pool = None;
             loop {
                 if client.config().api_key.is_some()
                     && let Err(e) = client.refill().await
                 {
                     tracing::warn!(error = %e, "refilling tokens failed");
+                }
+                let status = client.status(None);
+                if pool.replace((status.tokens_ready, status.tokens_waiting))
+                    != Some((status.tokens_ready, status.tokens_waiting))
+                {
+                    log_pool(&status);
                 }
                 if let Some(path) = &state
                     && let Err(e) = save(&client, path)

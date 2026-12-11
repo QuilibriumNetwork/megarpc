@@ -23,7 +23,8 @@ async fn sdks_get_private_answers_from_plain_json_rpc() {
     cfg.jitter = (Duration::ZERO, Duration::ZERO);
     cfg.api_key = Some(endpoint.api_key.clone());
     cfg.pool_target = 8;
-    let client = Arc::new(Client::new(cfg, Arc::new(DirectHttp::new(&endpoint.url)), None, Arc::new(NativePlatform)).unwrap());
+    let client =
+        Arc::new(Client::new(cfg, Arc::new(DirectHttp::new(&endpoint.url)), None, Arc::new(NativePlatform)).unwrap());
     client.refill().await.unwrap();
     endpoint.close_issuance();
     client.refill().await.unwrap();
@@ -33,7 +34,11 @@ async fn sdks_get_private_answers_from_plain_json_rpc() {
     let url = format!("http://{addr}");
 
     // what any SDK sends: its own ids come back
-    let r = rpc(&url, json!({ "jsonrpc": "2.0", "id": 41, "method": "eth_getBalance", "params": [format!("{alice:?}"), "latest"] })).await;
+    let r = rpc(
+        &url,
+        json!({ "jsonrpc": "2.0", "id": 41, "method": "eth_getBalance", "params": [format!("{alice:?}"), "latest"] }),
+    )
+    .await;
     assert_eq!(r, json!({ "jsonrpc": "2.0", "id": 41, "result": "0x3e8" }));
     let batch = rpc(
         &url,
@@ -50,6 +55,13 @@ async fn sdks_get_private_answers_from_plain_json_rpc() {
     assert_eq!(batch[2]["result"][0]["balance"], "250");
     // a visible request reached megarpc's JSON-RPC (the test endpoint echoes it)
     assert_eq!(batch[3]["result"], json!({ "chain": 31337, "method": "eth_gasPrice" }));
+    // the proxy says what it can do itself
+    let r = rpc(&url, json!({ "jsonrpc": "2.0", "id": 7, "method": "megarpc_privateStatus", "params": { "address": format!("{alice:?}") } })).await;
+    assert_eq!((r["id"].clone(), r["result"]["poolTarget"].clone()), (json!(7), json!(8)));
+    assert_eq!(
+        (r["result"]["address"]["registered"].clone(), r["result"]["address"]["canQuery"].clone()),
+        (json!(true), json!(true))
+    );
     // malformed input gets JSON-RPC errors
     let bad = reqwest::Client::new().post(&url).body("{").send().await.unwrap().json::<Value>().await.unwrap();
     assert_eq!(bad["error"]["code"], -32700);
@@ -57,8 +69,13 @@ async fn sdks_get_private_answers_from_plain_json_rpc() {
     // it won't listen beyond this machine
     let (_s, r) = tokio::sync::watch::channel(false);
     let client = Arc::new(
-        Client::new(ClientConfig::new(1, endpoint.verifying_key.clone()), Arc::new(DirectHttp::new(&endpoint.url)), None, Arc::new(NativePlatform))
-            .unwrap(),
+        Client::new(
+            ClientConfig::new(1, endpoint.verifying_key.clone()),
+            Arc::new(DirectHttp::new(&endpoint.url)),
+            None,
+            Arc::new(NativePlatform),
+        )
+        .unwrap(),
     );
     assert!(megarpc_private_proxy::serve(client, "0.0.0.0:0".parse().unwrap(), r).await.is_err());
 }

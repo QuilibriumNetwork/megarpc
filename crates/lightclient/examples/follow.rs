@@ -33,17 +33,22 @@ async fn main() -> eyre::Result<()> {
     }
 }
 
+/// Prints the first five heads, and any errors on the way.
 async fn print_heads(mut follower: Follower) -> eyre::Result<()> {
     let mut errors = follower.error.clone();
-    for _ in 0..3 {
+    let mut heads = 0;
+    while heads < 5 {
         tokio::select! {
             changed = follower.heads.changed() => {
                 changed?;
                 println!("{:?}", *follower.heads.borrow());
+                heads += 1;
             }
             changed = errors.changed() => {
                 changed?;
-                println!("error: {:?}", *errors.borrow());
+                if let Some(error) = &*errors.borrow() {
+                    println!("error: {error}");
+                }
             }
         }
     }

@@ -40,6 +40,10 @@ Keep tokens ready in the background (`try await client.refill()` every minute or
 demand for a waiting request), and keep `client.exportState()` (registrations, tokens and their
 secrets) in the Keychain between launches, restoring it with `importState`.
 
+`try client.status(address: address)` says whether private queries can go out yet (tokens ready
+and waiting, `readyBy`, and for the address `registered` and `canQuery`), from the client's own
+state: it sends nothing and spends nothing. `megarpc_privateStatus` answers the same over JSON-RPC.
+
 ## Build and test
 
 ```sh

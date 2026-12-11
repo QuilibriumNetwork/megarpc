@@ -300,6 +300,8 @@ pub struct ChainInfo {
     name: String,
     adapter: String,
     is_healthy: bool,
+    /// Why the chain is or isn't healthy: what it's stuck on, or how far it has indexed.
+    health_detail: String,
     last_block: i64,
     is_syncing: bool,
 }
@@ -576,6 +578,7 @@ impl Query {
                 name: c.name,
                 adapter: c.adapter,
                 is_healthy: c.is_healthy,
+                health_detail: c.health_detail,
                 last_block: c.last_block as i64,
                 is_syncing: c.is_syncing,
             })

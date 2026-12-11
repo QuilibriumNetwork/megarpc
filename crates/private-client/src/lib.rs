@@ -12,7 +12,7 @@ pub mod ids;
 pub mod router;
 pub mod transport;
 
-pub use client::{AccountState, Client, ClientConfig};
+pub use client::{AccountState, AddressStatus, Client, ClientConfig, Status};
 pub use megarpc_private_proto as proto;
 pub use router::RpcError;
 #[cfg(feature = "native")]

@@ -54,8 +54,39 @@ impl ColdStore {
         Ok(Self { chain_id, path, writer: Mutex::new(writer), readers: Mutex::new(Vec::new()) })
     }
 
+    /// Opens a store another process may be writing, only to read it.
+    pub fn open_read_only(path: impl AsRef<Path>, chain_id: ChainId) -> Result<Self> {
+        let path = path.as_ref().to_owned();
+        let conn =
+            Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self { chain_id, path, writer: Mutex::new(conn), readers: Mutex::new(Vec::new()) })
+    }
+
     pub fn chain_id(&self) -> ChainId {
         self.chain_id
+    }
+
+    /// The bytes of each resolved token's symbol and name.
+    pub fn token_text_bytes(&self) -> Result<Vec<(Address, usize, usize)>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT address, length(CAST(symbol AS BLOB)), length(CAST(name AS BLOB)) FROM tokens
+                 WHERE resolved_at > 0",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (address, symbol, name) = row?;
+                if address.len() == 20 {
+                    let bytes = |n: Option<i64>| n.unwrap_or(0).max(0) as usize;
+                    out.push((Address::from_slice(&address), bytes(symbol), bytes(name)));
+                }
+            }
+            Ok(out)
+        })
     }
 
     fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
