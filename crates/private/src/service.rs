@@ -156,6 +156,12 @@ impl PrivateService {
                 let chain = self.chains.get(&chain_id).ok_or(Error::UnknownChain)?;
                 Ok(Reply::Params(chain.signed_params(table).ok_or(Error::NotReady)?))
             }
+            Request::Rows { chain_id, table, bucket } => {
+                let chain = self.chains.get(&chain_id).ok_or(Error::UnknownChain)?;
+                let table = chain.table(table).ok_or(Error::NotReady)?;
+                let (generation, rows) = table.row_index(bucket)?;
+                Ok(Reply::Rows { epoch: table.epoch, generation, rows })
+            }
             Request::Roots => Ok(Reply::Roots(self.signed_roots().await?)),
             Request::Issue { api_key, leaves } => {
                 let tokens = self.tokens.clone();
@@ -236,8 +242,7 @@ impl PrivateService {
         if item.epoch != table.epoch || table.generation(item.bucket) != Some(item.generation) {
             return Err(Error::EpochGone);
         }
-        let shape = table.shape();
-        Ok(shape.pir.query_bytes() + shape.digest().query_bytes())
+        Ok(table.shape().query_bytes())
     }
 
     async fn run_query(&self, chain: &ChainTables, item: ItemSpec, query: Vec<u8>) -> Result<Answer> {
@@ -246,10 +251,10 @@ impl PrivateService {
             return Err(Error::EpochGone);
         }
         blocking(move || {
-            // the bin's query, then its digest record's
-            let main = table.shape().pir.query_bytes();
+            // the bin's (or row's) query, then its digest record's
+            let main = table.shape().query_params().query_bytes();
             if query.len() <= main {
-                return Err(Error::BadRequest("a registered query is the bin's and its digest's"));
+                return Err(Error::BadRequest("a registered query is the bin's (or row's) and its digest's"));
             }
             let (bin, digest) = query.split_at(main);
             table.answer(item.bucket, item.generation, &Query::from_bytes(bin)?, &Query::from_bytes(digest)?)

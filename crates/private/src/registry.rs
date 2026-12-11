@@ -14,8 +14,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{Error, Result};
 
-/// Items a registration holds at most (an account and up to 16 holdings pages).
-pub const MAX_ITEMS: usize = 17;
+/// Items a registration holds at most: an account and its holdings row, or a tail's rows (the
+/// largest tier's).
+pub const MAX_ITEMS: usize = 64;
 
 pub struct Registry {
     db: Mutex<Connection>,
@@ -86,7 +87,7 @@ impl Registry {
         now: u64,
     ) -> Result<(u64, u64)> {
         if items.is_empty() || items.len() > MAX_ITEMS {
-            return Err(Error::BadRequest("a registration holds 1 to 17 items"));
+            return Err(Error::BadRequest("a registration holds 1 to 64 items"));
         }
         let expires_at = now + self.ttl_secs;
         let db = self.db.lock();

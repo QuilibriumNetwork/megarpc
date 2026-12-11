@@ -2,18 +2,27 @@
 //!
 //! - **Accounts**: key `keccak256(address)` (the node's own hashed-state key), value an
 //!   [`AccountRecord`].
-//! - **Holdings**: key `keccak256("megarpc-private/holdings" ‖ owner ‖ page)`, value a
-//!   [`HoldingsPage`] of up to [`HOLDINGS_PER_PAGE`] token holdings, each token's metadata and the
-//!   owner's page count.
+//! - **Holdings**: key the first [`OWNER_BYTES`] of `keccak256(owner)` then the page number, value
+//!   a [`HoldingsPage`] of up to [`HOLDINGS_PER_PAGE`] token holdings, each token's metadata and
+//!   the owner's page count.
 //!
-//! A table says how its records are laid out ([`TableKind::records`], published in its params),
-//! so a client reads a table built before a layout changed while its successor is built.
+//! A table says how its records are laid out ([`TableKind::records`], published in its params).
 //!
 //! A key's bucket is where its top 32 bits fall among the table's buckets (the only thing a lookup
-//! reveals about it, about log2(buckets) bits). Inside
-//! a bucket, records are grouped into bins by a salted hash; a bin is one PIR record. Records that
-//! don't fit their bin go to the bucket's stash, which every answer for the bucket carries in the
-//! clear (it is the same for everyone asking about that bucket).
+//! reveals about it, about log2(buckets) bits). Inside a bucket, records are placed as the table's
+//! [`Placement`] says:
+//!
+//! - **Bins** (accounts): a salted hash of the key picks a bin, one PIR record; a lookup reads it.
+//! - **Rows** (holdings): an owner's records share a row of the owner's bucket (a PIR row: every
+//!   bin of one first-dimension index), owners in key order, and a lookup reads the whole row. The
+//!   bucket's row index ([`row_of`]) says which row an owner is in. An owner's bucket is its
+//!   account's bucket, narrowed (the holdings table has a multiple of the accounts table's
+//!   buckets), so looking both up reveals no more than looking up the holdings. An owner whose
+//!   records don't fit a row keeps its first page there with a [`TailPointer`], and the rest in
+//!   rows of their own ([`crate::wire::TailTier`]).
+//!
+//! Records that don't fit their bin (or row) go to the bucket's stash, which every answer for the
+//! bucket carries in the clear (it is the same for everyone asking about that bucket).
 
 use serde::{Deserialize, Serialize};
 use sha3::{Digest as _, Keccak256, Sha3_256};
@@ -36,6 +45,16 @@ pub const ACCOUNTS_RECORDS: u8 = 1;
 /// and name and each NFT's URI.
 pub const HOLDINGS_RECORDS: u8 = 2;
 
+/// How a table places records in its buckets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Placement {
+    /// A record's bin is a salted hash of its key ([`bin_of`]): a lookup reads that bin.
+    Bins,
+    /// An owner's records (keys sharing their first [`OWNER_BYTES`]) share a row, owners in key
+    /// order ([`row_of`]): a lookup reads the whole row.
+    Rows,
+}
+
 impl TableKind {
     pub const ALL: [Self; 2] = [Self::Accounts, Self::Holdings];
 
@@ -44,6 +63,14 @@ impl TableKind {
         match self {
             Self::Accounts => ACCOUNTS_RECORDS,
             Self::Holdings => HOLDINGS_RECORDS,
+        }
+    }
+
+    /// How a table of this kind built now places its records.
+    pub const fn placement(self) -> Placement {
+        match self {
+            Self::Accounts => Placement::Bins,
+            Self::Holdings => Placement::Rows,
         }
     }
 
@@ -64,19 +91,93 @@ pub fn account_key(address: &[u8; 20]) -> Key {
     keccak(address)
 }
 
-/// The key of page `page` of `owner`'s holdings.
+/// Bytes of a key that name its owner in a table laid out in rows: the rest number the owner's
+/// records.
+pub const OWNER_BYTES: usize = 30;
+
+/// The part of a key naming its owner.
+pub fn owner_of(key: &Key) -> [u8; OWNER_BYTES] {
+    let mut out = [0u8; OWNER_BYTES];
+    out.copy_from_slice(&key[..OWNER_BYTES]);
+    out
+}
+
+/// Record `n` of the owner whose key starts `owner`.
+fn owned_key(owner: &[u8], n: u16) -> Key {
+    let mut key = [0u8; 32];
+    key[..OWNER_BYTES].copy_from_slice(&owner[..OWNER_BYTES]);
+    key[OWNER_BYTES..].copy_from_slice(&n.to_be_bytes());
+    key
+}
+
+/// The key of page `page` of `owner`'s holdings: the owner's account key, so its holdings share
+/// its account's bucket (narrowed), and the page number after it.
 pub fn holdings_key(owner: &[u8; 20], page: u16) -> Key {
-    let mut input = Vec::with_capacity(24 + 20 + 2);
-    input.extend_from_slice(b"megarpc-private/holdings");
-    input.extend_from_slice(owner);
-    input.extend_from_slice(&page.to_be_bytes());
-    keccak(&input)
+    owned_key(&account_key(owner), page)
+}
+
+/// The key a table laid out in rows keeps an owner's [`TailPointer`] under: a page number no
+/// page has ([`MAX_HOLDINGS_PAGES`] pages at most, numbered from 0).
+pub fn tail_key(owner: &[u8]) -> Key {
+    owned_key(owner, u16::MAX)
 }
 
 /// The bucket a key is in.
 pub fn bucket_of(key: &Key, buckets: u32) -> u32 {
     let top = u64::from(u32::from_be_bytes([key[0], key[1], key[2], key[3]]));
     ((top * u64::from(buckets.max(1))) >> 32) as u32
+}
+
+/// Where a key falls in a row index: its first 8 bytes, big-endian.
+pub fn row_position(key: &Key) -> u64 {
+    u64::from_be_bytes([key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7]])
+}
+
+/// The row a key's owner is in, given its bucket's row index (each row's first position, rising;
+/// rows no owner is in start at `u64::MAX`).
+pub fn row_of(rows: &[u64], key: &Key) -> usize {
+    let at = row_position(key);
+    rows.partition_point(|&start| start <= at).saturating_sub(1)
+}
+
+/// Where an owner's records past its row are, in a table laid out in rows: what an owner whose
+/// records don't fit a row keeps there under [`tail_key`], beside its first page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TailPointer {
+    /// Rows the rest takes (a tail tier's, [`crate::wire::TailTier::rows`]); 0 if it isn't kept.
+    pub rows: u8,
+    /// The tier's group: its rows are in that group's buckets, one row in each.
+    pub group: u32,
+    /// The row of each of the group's buckets the owner has.
+    pub slot: u16,
+    /// The owner has more than the table keeps: the rest is read in the clear.
+    pub truncated: bool,
+}
+
+impl TailPointer {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8);
+        out.push(u8::from(self.truncated));
+        out.push(self.rows);
+        out.extend_from_slice(&self.group.to_le_bytes());
+        out.extend_from_slice(&self.slot.to_le_bytes());
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut r = Reader { bytes };
+        let flags = r.u8()?;
+        if flags > 1 {
+            return Err(Error::Encoding("unknown tail flags"));
+        }
+        let rows = r.u8()?;
+        let group = u32::from_le_bytes(r.array()?);
+        let slot = r.u16()?;
+        if !r.bytes.is_empty() {
+            return Err(Error::Encoding("trailing bytes"));
+        }
+        Ok(Self { rows, group, slot, truncated: flags == 1 })
+    }
 }
 
 /// The bin a key is in, inside its bucket, for a bucket layout (`seed`, `generation`) of `bins`
@@ -217,14 +318,14 @@ impl AccountRecord {
 
 /// Holdings an owner's page lists at most.
 pub const HOLDINGS_PER_PAGE: usize = 16;
-/// Bytes a page takes at most (encoded), so a page always fits a bin with room for others: a page
-/// lists fewer holdings when theirs are long.
-pub const PAGE_BYTES: usize = 1536;
+/// Bytes a page takes at most (encoded), so two pages always fit a bin (3,072 bytes, each entry
+/// with its key and length): a page lists fewer holdings when theirs are long.
+pub const PAGE_BYTES: usize = 1500;
 /// The longest NFT URI a page carries, in bytes (a longer one, as a `data:` URI holding the
 /// metadata itself is, isn't carried).
 pub const URI_MAX: usize = 200;
 
-/// Pages an owner has at most: page numbers are 16 bits.
+/// Pages an owner has at most: page numbers are 16 bits, and the last is [`tail_key`]'s.
 pub const MAX_HOLDINGS_PAGES: usize = u16::MAX as usize;
 
 /// A token standard.
@@ -551,6 +652,24 @@ pub fn find<'a>(key: &Key, bin: &'a [Entry], stash: &'a [Entry]) -> Option<&'a [
 /// Bin hashes a digest record holds (32 bytes each in a 3,072-byte record).
 pub const DIGEST_ARITY: usize = 96;
 
+/// Where a bin's hash is: its digest record and its slot there. Bins tables keep
+/// [`DIGEST_ARITY`] bins in index order to a record; rows tables a row's bins (one per column) to
+/// a record, so one record checks a whole row.
+pub fn digest_place(placement: Placement, rows: usize, bin: usize) -> (usize, usize) {
+    match placement {
+        Placement::Bins => (bin / DIGEST_ARITY, bin % DIGEST_ARITY),
+        Placement::Rows => (bin % rows, bin / rows),
+    }
+}
+
+/// Digest records a bucket of `bins` bins in `rows` rows has.
+pub fn digest_count(placement: Placement, bins: usize, rows: usize) -> usize {
+    match placement {
+        Placement::Bins => digest_records(bins),
+        Placement::Rows => rows,
+    }
+}
+
 /// A bin's hash: SHA3-256 of its whole PIR record (3,072 bytes, padding included).
 pub fn bin_hash(record: &[u8]) -> [u8; 32] {
     let mut h = Sha3_256::new();
@@ -590,6 +709,18 @@ pub fn bucket_root(bucket: u32, generation: u32, stash: &[u8; 32], digests: &[[u
     h.update((digests.len() as u32).to_be_bytes());
     for d in digests {
         h.update(d);
+    }
+    h.finalize().into()
+}
+
+/// A row-laid bucket's root: [`bucket_root`]'s, and its row index.
+pub fn row_bucket_root(bucket: u32, generation: u32, stash: &[u8; 32], rows: &[u64], digests: &[[u8; 32]]) -> [u8; 32] {
+    let mut h = Sha3_256::new();
+    h.update(b"megarpc-private/row-bucket-root/v1");
+    h.update(bucket_root(bucket, generation, stash, digests));
+    h.update((rows.len() as u32).to_be_bytes());
+    for r in rows {
+        h.update(r.to_be_bytes());
     }
     h.finalize().into()
 }

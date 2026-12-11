@@ -420,6 +420,9 @@ async fn private_lookups_match_the_source_and_follow_blocks() {
         item(people[1], items, 7, 4, 1),
     ];
     deltas.extend((0..40u8).map(|i| erc20(whale, Address::repeat_byte(i + 0x10), 1 + i64::from(i), 1)));
+    // an owner too large for a row (rows of four bins here)
+    let collector = people[5];
+    deltas.extend((0..1_000u64).map(|i| nft(collector, collection, 1_000 + i, 1, 1)));
     let b1 = block(1, deltas);
     h.store.apply(std::slice::from_ref(&b1), &state(&b1), 0).unwrap();
     // one token's metadata is in the store; the rest are read from their contracts (which have none)
@@ -454,10 +457,22 @@ async fn private_lookups_match_the_source_and_follow_blocks() {
     let lookups: Vec<usize> = sizes.iter().copied().filter(|&s| s < 4096).collect();
     assert!(lookups.windows(2).all(|w| w[0] == w[1]), "lookup sizes {lookups:?}");
 
-    // holdings, including the owner of three pages
+    // holdings, including the owner of three pages (all in its row)
     let (holdings, _) = client.holdings(whale).await.unwrap();
     assert_eq!(holdings.len(), 40);
     assert!(holdings.iter().all(|h| h.kind == HoldingKind::Erc20));
+    let whale_registrations = client.registrations().iter().filter(|r| r.0 == whale).count();
+    assert_eq!(whale_registrations, 1, "an account and a row");
+    // the owner too large for a row: its tail's rows under a registration of their own
+    let (held, _) = client.holdings(collector).await.unwrap();
+    assert_eq!(held.len(), 1_000);
+    assert!(held.iter().all(|h| h.uri == Some(format!("ipfs://QmCollection/{}", U256::from_be_slice(&h.id)))));
+    let theirs: Vec<_> = client.registrations().into_iter().filter(|r| r.0 == collector).collect();
+    assert_eq!(theirs.len(), 2, "its row's, and its tail's");
+    assert_ne!((theirs[0].1, theirs[0].2), (theirs[1].1, theirs[1].2), "pseudonyms and secrets of their own");
+    let tokens = client.tokens_ready();
+    assert_eq!(client.holdings(collector).await.unwrap().0.len(), 1_000);
+    assert_eq!(client.tokens_ready(), tokens, "read again under both registrations, no token spent");
     let (h1, _) = client.holdings(people[1]).await.unwrap();
     assert_eq!(h1.len(), 3);
     let tokens = h.store.hot().tokens_for_owner(people[1]).unwrap();

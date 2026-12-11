@@ -37,6 +37,7 @@ use alloy_sol_types::{SolCall, sol};
 use megarpc_private_proto::signed::{Context, Signed, Signer};
 use megarpc_private_proto::tables::{
     AccountRecord, Holding, HoldingKind, HoldingsPage, TableKind, TokenMeta, account_key, clean_uri, holdings_key,
+    owner_of, tail_key,
 };
 use megarpc_store::{BalanceSource, ChainStore, StoreEvent};
 use megarpc_types::{AccountSource, AccountView, BackendError, BlockRef, CallOutcome, ContractCaller, TokenType};
@@ -406,6 +407,11 @@ impl std::fmt::Debug for ChainTables {
     }
 }
 
+/// The start an owner's holdings keys share.
+fn owner_key(owner: Address) -> [u8; megarpc_private_proto::tables::OWNER_BYTES] {
+    owner_of(&holdings_key(&owner.0.0, 0))
+}
+
 fn now_millis() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
@@ -627,16 +633,18 @@ impl ChainTables {
         let building = TableBuilder::exists(&self.build_dir(kind));
         if !building && !rebuild {
             if let Some((table, follow)) = self.open_latest(kind).await? {
-                if table.records != kind.records() {
+                let current = table.records == kind.records() && table.shape().placement == kind.placement();
+                if !current {
                     tracing::info!(
                         chain = self.chain_id,
                         table = kind.as_str(),
                         records = table.records,
-                        "a private table's records are laid out as before; serving it while it's built again"
+                        placement = ?table.shape().placement,
+                        "a private table is laid out as before; building it again"
                     );
                 }
                 match follow {
-                    Some(follow) if table.records == kind.records() && self.can_follow(&follow)? => {
+                    Some(follow) if current && self.can_follow(&follow)? => {
                         let old = self.publish(table.clone())?;
                         self.remove_others(kind, &table, old.as_deref());
                         tracing::info!(
@@ -647,14 +655,17 @@ impl ChainTables {
                         );
                         return Ok(Step::Started(follow.seq));
                     }
-                    // it can't catch up: serve it while another is built
-                    _ => {
+                    // it can't catch up: serve it while another is built, if it's placed as clients
+                    // now read (holdings placed in bins showed which owner had several pages)
+                    _ if table.shape().placement == kind.placement() => {
                         self.publish(table)?;
                     }
+                    _ => {}
                 }
             }
         } else if self.table(kind).is_none()
             && let Some((table, _)) = self.open_latest(kind).await?
+            && table.shape().placement == kind.placement()
         {
             self.publish(table)?;
         }
@@ -1129,16 +1140,56 @@ impl ChainTables {
     /// it stopped first.
     async fn lay_out(&self, builder: TableBuilder, progress: &Progress, stop: &Stop) -> Result<Option<Table>> {
         let head = self.head()?;
+        let kind = builder.kind();
+        let nest_with = match kind {
+            TableKind::Accounts => 0,
+            TableKind::Holdings => self.accounts_buckets().await,
+        };
         let spec = LayoutSpec {
             epoch: now_millis(),
             max_bins_log2: self.settings.max_bins_log2,
             growth: GROWTH,
             stash_bytes: self.settings.stash_bytes,
             block: (head.0, head.1.0),
+            placement: kind.placement(),
+            nest_with,
         };
         let extra = progress.encode();
         let stop = stop.clone();
         blocking(move || builder.finish(&spec, &extra, &|| stop.now())).await
+    }
+
+    /// The accounts table's bucket count (the one served, else the newest on disk; 0 if there's
+    /// none), which the holdings table's owners' buckets nest with: an owner's account and holdings
+    /// lookups then reveal no more than its holdings lookup alone.
+    async fn accounts_buckets(&self) -> u32 {
+        if !self.settings.accounts {
+            return 0;
+        }
+        if let Some(table) = self.table(TableKind::Accounts) {
+            return table.shape().buckets;
+        }
+        // the newest on disk, from its manifest alone (its follower may have it open)
+        let newest = std::fs::read_dir(&self.settings.dir).ok().and_then(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().into_string().ok()?;
+                    let epoch = name.strip_prefix("accounts-")?.parse::<u64>().ok()?;
+                    Some((epoch, e.path()))
+                })
+                .max_by_key(|(epoch, _)| *epoch)
+        });
+        match newest.map(|(_, dir)| crate::table::manifest_buckets(&dir)) {
+            Some(Ok(buckets)) => buckets,
+            _ => {
+                tracing::warn!(
+                    chain = self.chain_id,
+                    "no accounts table to nest the holdings table's buckets with: an owner's two lookups narrow it further"
+                );
+                0
+            }
+        }
     }
 
     /// Reads `dirty` accounts at the head, then writes them and the head into the table in one
@@ -1259,21 +1310,19 @@ impl ChainTables {
     /// when it comes to the owner, not every time the owner's pages change.
     fn known_uris(&self, owner: Address) -> Result<KnownUris> {
         let mut known = KnownUris::new();
-        let Some(table) = self.table(TableKind::Holdings).filter(|t| t.records == TableKind::Holdings.records()) else {
+        let Some(table) = self.table(TableKind::Holdings).filter(|t| {
+            t.records == TableKind::Holdings.records() && t.shape().placement == TableKind::Holdings.placement()
+        }) else {
             return Ok(known);
         };
-        let mut add = |value: Vec<u8>| -> Result<u16> {
+        let owner = owner_key(owner);
+        for (key, value) in table.owner_entries(&owner)? {
+            if key == tail_key(&owner) {
+                continue;
+            }
             let page = HoldingsPage::decode(&value, table.records)?;
             for h in page.holdings.into_iter().filter(|h| h.kind != HoldingKind::Erc20) {
                 known.insert((h.token, h.id), h.uri);
-            }
-            Ok(page.pages)
-        };
-        let Some(first) = table.get(&holdings_key(&owner.0.0, 0))? else { return Ok(known) };
-        let pages = add(first)?;
-        for p in 1..pages {
-            if let Some(value) = table.get(&holdings_key(&owner.0.0, p))? {
-                add(value)?;
             }
         }
         Ok(known)
@@ -1420,25 +1469,19 @@ impl ChainTables {
     ) -> Result<UpdateReport> {
         let table = table.clone();
         let signer = self.signer.clone();
-        let records = table.records;
         blocking(move || {
             table.update(
                 |t| {
                     let mut report = UpdateReport::default();
                     for (owner, pages) in owners {
-                        // the owner's page count as the table has it (page 0 records it)
-                        let old = match t.get(&holdings_key(&owner.0.0, 0))? {
-                            Some(first) => HoldingsPage::decode(&first, records)?.pages,
-                            None => 0,
-                        };
-                        for (p, page) in pages.iter().enumerate() {
-                            let r = t.upsert(holdings_key(&owner.0.0, p as u16), Some(page.encode()?))?;
-                            report.relaid |= r.relaid;
-                            report.needs_larger |= r.needs_larger;
-                        }
-                        for p in pages.len() as u16..old {
-                            t.upsert(holdings_key(&owner.0.0, p), None)?;
-                        }
+                        let entries = pages
+                            .iter()
+                            .enumerate()
+                            .map(|(p, page)| Ok((holdings_key(&owner.0.0, p as u16), page.encode()?)))
+                            .collect::<Result<Vec<_>>>()?;
+                        let r = t.set_owner(&owner_key(owner), entries)?;
+                        report.relaid |= r.relaid;
+                        report.needs_larger |= r.needs_larger;
                     }
                     t.set_block((head.0, head.1.0));
                     Ok(report)

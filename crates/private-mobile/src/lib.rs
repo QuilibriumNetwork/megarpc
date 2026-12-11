@@ -62,7 +62,7 @@ pub struct PrivateStatus {
 pub struct AddressStatus {
     pub address: String,
     /// Registered, unexpired and with lookups left: its lookups spend no token. A new layout of
-    /// megarpc's tables, or holdings outgrowing the pages registered, still take a new
+    /// megarpc's tables, or holdings outgrowing their row, still take a new
     /// registration.
     pub registered: bool,
     /// Lookups the registration has left, if registered and known.

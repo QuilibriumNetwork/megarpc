@@ -4,7 +4,7 @@ use megarpc_pq_token::{Digest, Path, SpendProof};
 use serde::{Deserialize, Serialize};
 
 use crate::signed::Signed;
-use crate::tables::{Key, TableKind, bin_of, bucket_of};
+use crate::tables::{Key, Placement, TableKind, TailPointer, bin_of, bucket_of};
 use crate::{Error, Result};
 
 /// The private endpoint's protocol version.
@@ -63,9 +63,26 @@ pub struct TableParams {
     pub stash_bytes: u32,
     /// How its records are laid out ([`crate::tables::TableKind::records`] when it was built).
     pub records: u8,
+    /// How its records are placed in a bucket.
+    pub placement: Placement,
+    /// The buckets owners' rows are in (the first ones; laid out in bins, every bucket).
+    pub owner_buckets: u32,
+    /// Laid out in rows: where owners' records past their row are, a tier per row count, in the
+    /// buckets after the owners'.
+    pub tail: Vec<TailTier>,
 }
 
-/// Where a key is in a table.
+/// Owners whose records past their row take `rows` rows (or fewer): groups of `rows` buckets from
+/// `first_bucket` on, each owner holding one row (its slot) in each of its group's buckets, so
+/// every owner of a group reads the same buckets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TailTier {
+    pub rows: u8,
+    pub first_bucket: u32,
+    pub groups: u32,
+}
+
+/// Where a key is in a table: its bucket, and its bin (laid out in bins) or row (in rows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {
     pub bucket: u32,
@@ -86,24 +103,67 @@ impl TableParams {
         megarpc_pir::Query::params_from_header(&self.digest_pir).map_err(|e| Error::Decode(e.to_string()))
     }
 
-    /// Bytes of a registered item's query: the bin's, then its digest record's.
-    pub fn query_bytes(&self) -> Result<usize> {
-        Ok(self.pir_params()?.query_bytes() + self.digest_params()?.query_bytes())
+    /// The parameters a lookup's main query is made with: a bin's, or (laid out in rows) a whole
+    /// row's, folding nothing.
+    pub fn query_params(&self) -> Result<megarpc_pir::Params> {
+        let pir = self.pir_params()?;
+        Ok(match self.placement {
+            Placement::Bins => pir,
+            Placement::Rows => megarpc_pir::Params { nu2: 0, ..pir },
+        })
     }
 
-    /// Where `key` is.
+    /// Bytes of a registered item's query: the bin's (or row's), then its digest record's.
+    pub fn query_bytes(&self) -> Result<usize> {
+        Ok(self.query_params()?.query_bytes() + self.digest_params()?.query_bytes())
+    }
+
+    /// Bucket `bucket`'s generation.
+    pub fn generation(&self, bucket: u32) -> Result<u32> {
+        self.generations.get(bucket as usize).copied().ok_or(Error::Decode("a generation per bucket".to_owned()))
+    }
+
+    /// Where `key` is (laid out in bins).
     pub fn locate(&self, key: &Key) -> Result<Location> {
+        if self.placement != Placement::Bins {
+            return Err(Error::Decode("a table laid out in rows locates owners by their row index".to_owned()));
+        }
         let bins = self.pir_params()?.records();
         let bucket = bucket_of(key, self.buckets);
-        let generation =
-            *self.generations.get(bucket as usize).ok_or(Error::Decode("a generation per bucket".to_owned()))?;
+        let generation = self.generation(bucket)?;
         Ok(Location { bucket, generation, bin: bin_of(&self.seed, bucket, generation, key, bins) })
     }
 
-    /// The registration item for `key`.
+    /// The bucket the owner whose keys start as `key` does has its row in (laid out in rows).
+    pub fn owner_bucket(&self, key: &Key) -> u32 {
+        bucket_of(key, self.owner_buckets)
+    }
+
+    /// The registration item for a bucket.
+    pub fn item_at(&self, bucket: u32) -> Result<ItemSpec> {
+        Ok(ItemSpec { table: self.table, epoch: self.epoch, bucket, generation: self.generation(bucket)? })
+    }
+
+    /// The registration item for `key` (laid out in bins).
     pub fn item(&self, key: &Key) -> Result<ItemSpec> {
-        let at = self.locate(key)?;
-        Ok(ItemSpec { table: self.table, epoch: self.epoch, bucket: at.bucket, generation: at.generation })
+        self.item_at(self.locate(key)?.bucket)
+    }
+
+    /// Where an owner's records past its row are: each row's bucket, and the row in it.
+    pub fn tail_rows(&self, pointer: &TailPointer) -> Result<Vec<Location>> {
+        let tier = self
+            .tail
+            .iter()
+            .find(|t| t.rows == pointer.rows && pointer.group < t.groups)
+            .ok_or(Error::Decode("a tail pointer to no tier of the table".to_owned()))?;
+        let first = tier.first_bucket + pointer.group * u32::from(tier.rows);
+        let rows = self.pir_params()?.rows();
+        if usize::from(pointer.slot) >= rows || first + u32::from(tier.rows) > self.buckets {
+            return Err(Error::Decode("a tail pointer outside the table".to_owned()));
+        }
+        (first..first + u32::from(tier.rows))
+            .map(|bucket| Ok(Location { bucket, generation: self.generation(bucket)?, bin: pointer.slot.into() }))
+            .collect()
     }
 }
 
@@ -164,6 +224,9 @@ pub enum Request {
     Info,
     /// A table's signed [`TableParams`].
     Params { chain_id: u64, table: TableKind },
+    /// A bucket's row index (a table laid out in rows): which row each owner is in, the same for
+    /// everyone asking (and checked against the signed root by every answer from the bucket).
+    Rows { chain_id: u64, table: TableKind, bucket: u32 },
     /// The signed [`Roots`].
     Roots,
     /// Issues tokens for `leaves` (exactly the issuance batch).
@@ -196,15 +259,34 @@ pub const PUBLIC_METHODS: &[&str] = &["eth_chainId", "eth_blockNumber", "net_ver
 pub enum Reply {
     Info(Signed),
     Params(Signed),
+    /// A bucket's row index, as of its generation.
+    Rows {
+        epoch: u64,
+        generation: u32,
+        rows: Vec<u64>,
+    },
     Roots(Signed),
-    Issued { epoch: u64, indices: Vec<u32> },
+    Issued {
+        epoch: u64,
+        indices: Vec<u32>,
+    },
     Paths(Vec<Path>),
-    Registered { expires_at: u64, lookups: u64 },
-    Uploaded { item: u16, chunks_received: u32, complete: bool },
+    Registered {
+        expires_at: u64,
+        lookups: u64,
+    },
+    Uploaded {
+        item: u16,
+        chunks_received: u32,
+        complete: bool,
+    },
     Answer(Answer),
     Unregistered,
     Rpc(String),
-    Error { kind: ErrorKind, message: String },
+    Error {
+        kind: ErrorKind,
+        message: String,
+    },
 }
 
 /// A PIR answer.
@@ -215,10 +297,13 @@ pub struct Answer {
     pub block_hash: [u8; 32],
     pub epoch: u64,
     pub generation: u32,
-    /// The PIR response (fixed size for the table's parameters).
+    /// The PIR response (fixed size for the table's parameters): laid out in rows, one per
+    /// column, one after the other.
     pub response: Vec<u8>,
     /// The bucket's stash, zero-padded to the table's stash size.
     pub stash: Vec<u8>,
+    /// The bucket's row index (laid out in rows; empty for a bucket of tails).
+    pub rows: Vec<u64>,
     pub proof: AnswerProof,
 }
 

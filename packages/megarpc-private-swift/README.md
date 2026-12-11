@@ -4,7 +4,10 @@ megarpc's private queries inside an iOS or macOS app, with no local server: the 
 (`crates/private-mobile`, through UniFFI) answers JSON-RPC in process.
 
 - **Balances, nonces and token holdings** are read by PIR: megarpc answers without learning
-  which address was asked about, only a bucket of them.
+  which address was asked about, only a bucket of them. Every address registers the same (its
+  account and one row of holdings); an address holding more than a row reads the rest under a
+  second registration of its own, and one holding more than megarpc keeps privately has its
+  holdings requests sent in the clear.
 - **Everything else** goes to megarpc in the clear, each request with an anonymous token.
 - Every private answer is checked against the table root megarpc signs (a pinned Falcon-512 key)
   before it is used.

@@ -37,6 +37,8 @@ pub enum Error {
     Protocol(String),
     #[error("an unexpected reply")]
     Unexpected,
+    #[error("the address holds more than megarpc keeps privately: ask in the clear")]
+    Truncated,
     #[error("megarpc's answer doesn't match the root it signed: {0}")]
     Integrity(#[from] megarpc_private_proto::verify::IntegrityError),
     #[error(transparent)]

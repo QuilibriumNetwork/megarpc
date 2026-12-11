@@ -61,7 +61,7 @@ export interface AddressStatus {
   address: string;
   /**
    * Registered, unexpired and with lookups left: its lookups spend no token. A new layout of
-   * megarpc's tables, or holdings outgrowing the pages registered, still take a new registration.
+   * megarpc's tables, or holdings outgrowing their row, still take a new registration.
    */
   registered: boolean;
   /** Lookups the registration has left, if registered and known. */

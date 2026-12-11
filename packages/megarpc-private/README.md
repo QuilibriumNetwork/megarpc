@@ -10,7 +10,10 @@ Private queries to megarpc, as an EIP-1193 provider and a viem transport.
   Holdings come with each token's name, symbol and decimals, and each NFT's `tokenUri`, so
   showing them needs no second request to megarpc. Fetch what a `tokenUri` points to over the
   anonymous network too: its host learns that someone looked at that item, and an item has one
-  owner.
+  owner. Every address registers the same (its account and one row of holdings); an address
+  holding more than a row (a few thousand tokens) reads the rest under a second registration of
+  its own, and one holding more than megarpc keeps privately has its holdings requests sent in
+  the clear.
 - **Everything else** (calls, gas estimates, sends, receipts, logs) is sent to megarpc in the
   clear, each request with an anonymous token: megarpc sees the request, not who sent it.
 - **Public data** (`eth_chainId`, `eth_blockNumber`, `net_version`, `megarpc_listChains`) needs no

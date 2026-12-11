@@ -8,6 +8,10 @@
 //!    column (`C_even + GSW(b) [x] (C_odd - C_even)`), until one ciphertext is left.
 //! 3. Its components are switched to the small moduli 2^q1 and 2^q2.
 //!
+//! A query can fold fewer levels than the database has (its parameters' `nu2` smaller): the
+//! answer is then every ciphertext the folds leave, each switched on its own. One folding none
+//! reads a whole row: a record per column.
+//!
 //! A database is laid out column by column; inside a column, in tiles of [`TILE`] coefficients:
 //! tile `t` of every row, row after row, then tile `t + 1`. Answering streams a column in order,
 //! summing a tile's coefficients across rows in registers, and a record is `N / TILE` runs of
@@ -92,8 +96,12 @@ pub struct Answerer<'q> {
 }
 
 impl<'q> Answerer<'q> {
+    /// Answers `query` against a database of `params`. A query whose parameters fold fewer
+    /// levels than the database has (a smaller `nu2`, the rest the same) is answered with every
+    /// record its folds leave: [`Self::finish_all`].
     pub fn new(params: &Params, query: &'q Query) -> Result<Self> {
-        if query.params != *params {
+        let same_database = Params { nu2: params.nu2, ..query.params } == *params;
+        if !same_database || query.params.nu2 > params.nu2 {
             return Err(Error::Params("the query was made for other parameters".to_owned()));
         }
         let rows = params.rows();
@@ -138,8 +146,20 @@ impl<'q> Answerer<'q> {
         Ok(())
     }
 
-    /// Folds the columns and switches the result to the small moduli.
+    /// Folds the columns and switches the result to the small moduli (a query folding every
+    /// level).
     pub fn finish(self) -> Result<Response> {
+        let mut all = self.finish_all()?;
+        match all.len() {
+            1 => Ok(all.remove(0)),
+            _ => Err(Error::Params("the query leaves more than one record".to_owned())),
+        }
+    }
+
+    /// Folds as many levels as the query has, then switches what's left to the small moduli:
+    /// 2^(nu2 - folds) responses, in column order of the columns' high bits. A query folding no
+    /// levels gets one per column, every record of its row.
+    pub fn finish_all(self) -> Result<Vec<Response>> {
         let p = self.params;
         if self.cts.len() != p.cols() {
             return Err(Error::Malformed("not every column was given"));
@@ -147,7 +167,7 @@ impl<'q> Answerer<'q> {
         let rows = p.rows();
         let digits = p.gsw_digits as usize;
         let mut cts = self.cts;
-        for level in 0..p.nu2 {
+        for level in 0..self.query.params.nu2 {
             let base = rows + level as usize * 2 * digits;
             let gsw: Vec<(&[u64], Vec<u64>)> = (0..2 * digits)
                 .map(|k| {
@@ -164,12 +184,17 @@ impl<'q> Answerer<'q> {
             }
             cts = next;
         }
-        let ct = cts.pop().ok_or(Error::Params("an empty database".to_owned()))?;
-        Ok(Response {
-            params: p,
-            c0: ct.c0.iter().map(|&x| switch(x, p.q1_bits)).collect(),
-            c1: ct.c1.iter().map(|&x| switch(x, p.q2_bits)).collect(),
-        })
+        if cts.is_empty() {
+            return Err(Error::Params("an empty database".to_owned()));
+        }
+        Ok(cts
+            .into_iter()
+            .map(|ct| Response {
+                params: self.query.params,
+                c0: ct.c0.iter().map(|&x| switch(x, p.q1_bits)).collect(),
+                c1: ct.c1.iter().map(|&x| switch(x, p.q2_bits)).collect(),
+            })
+            .collect())
     }
 }
 
@@ -228,11 +253,20 @@ impl Database {
 
     /// Answers `query`.
     pub fn answer(&self, query: &Query) -> Result<Response> {
+        self.answerer(query)?.finish()
+    }
+
+    /// Answers a query folding fewer levels than the database has ([`Answerer::finish_all`]).
+    pub fn answer_all(&self, query: &Query) -> Result<Vec<Response>> {
+        self.answerer(query)?.finish_all()
+    }
+
+    fn answerer<'q>(&self, query: &'q Query) -> Result<Answerer<'q>> {
         let mut answerer = Answerer::new(&self.params, query)?;
         for column in self.data.chunks_exact(self.params.rows() * N) {
             answerer.column(column)?;
         }
-        answerer.finish()
+        Ok(answerer)
     }
 }
 
@@ -373,6 +407,39 @@ mod tests {
         assert_eq!(other.to_bytes().len(), params.query_bytes());
         assert!(Query::new(&params, &sk, 16, &mut rng).is_err());
         assert!(db.set(0, &vec![0; params.record_bytes() + 1]).is_err());
+    }
+
+    #[test]
+    fn a_query_folding_fewer_levels_reads_every_record_they_leave() {
+        let mut rng = rand::rngs::StdRng::seed_from_u64(16);
+        let params = Params::new(3, 3).unwrap();
+        let (db, records) = filled(params, &mut rng);
+        let sk = SecretKey::generate(&mut rng);
+        let rows = params.rows();
+        // no folds: row 5, a record per column
+        let whole_row = Params { nu2: 0, ..params };
+        let query = Query::new(&whole_row, &sk, 5, &mut rng).unwrap();
+        let query = Query::from_bytes(&query.to_bytes()).unwrap();
+        assert_eq!(query.to_bytes().len(), whole_row.query_bytes());
+        let responses = db.answer_all(&query).unwrap();
+        assert_eq!(responses.len(), params.cols());
+        for (col, response) in responses.iter().enumerate() {
+            let response = Response::from_bytes(&response.to_bytes()).unwrap();
+            assert_eq!(response.to_bytes().len(), params.response_bytes());
+            assert_eq!(response.decode(&sk), records[5 + col * rows], "column {col}");
+        }
+        // one fold: the column's low bit is picked, leaving one record per pair of columns
+        let one_fold = Params { nu2: 1, ..params };
+        let query = Query::new(&one_fold, &sk, 2 + rows, &mut rng).unwrap();
+        let responses = db.answer_all(&query).unwrap();
+        assert_eq!(responses.len(), params.cols() / 2);
+        for (pair, response) in responses.iter().enumerate() {
+            assert_eq!(response.decode(&sk), records[2 + (2 * pair + 1) * rows], "pair {pair}");
+        }
+        // a whole-row query has no single answer, and one folding more levels than there are fails
+        assert!(db.answer(&Query::new(&whole_row, &sk, 0, &mut rng).unwrap()).is_err());
+        let small = Database::new(Params::new(3, 2).unwrap());
+        assert!(small.answer_all(&Query::new(&params, &sk, 0, &mut rng).unwrap()).is_err());
     }
 
     #[test]

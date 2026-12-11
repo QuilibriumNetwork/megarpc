@@ -9,7 +9,8 @@ use megarpc_private_proto::envelope;
 use megarpc_private_proto::pir::{Query, Response, SecretKey};
 use megarpc_private_proto::signed::{Context, Signed, Verifier};
 use megarpc_private_proto::tables::{
-    AccountRecord, DIGEST_ARITY, Holding, HoldingsPage, Key, TableKind, account_key, decode_bin, find, holdings_key,
+    AccountRecord, Entry, Holding, HoldingsPage, OWNER_BYTES, Placement, TableKind, TailPointer, account_key,
+    decode_bin, digest_place, find, holdings_key, owner_of, row_of, tail_key,
 };
 use megarpc_private_proto::token::{self, Digest, Secret, SpendProof};
 use megarpc_private_proto::verify::verify_answer;
@@ -24,17 +25,15 @@ use serde::{Deserialize, Serialize};
 use crate::transport::{Platform, Transport};
 use crate::{Error, Result};
 
-/// The holdings pages a registration covers, in turn, as an owner's count grows (so the number
-/// registered shows only which step of the schedule it reached).
-const PAGE_SCHEDULE: [u16; 5] = [1, 2, 4, 8, 16];
-
 /// Seconds before its expiry a token is no longer spent: it could expire on the way.
 const SPEND_MARGIN: u64 = 60;
 
 /// What a saved state starts with since states carry a version: ten 0xff bytes, which postcard
 /// can't read as a length (what a state saved before starts with), then the version.
 const STATE_HEADER: [u8; 10] = [0xff; 10];
-const STATE_VERSION: u8 = 2;
+const STATE_VERSION: u8 = 3;
+/// States of this version or before kept registrations for holdings laid out in bins.
+const BINS_VERSION: u8 = 2;
 
 /// How a [`Client`] behaves.
 #[derive(Clone, Debug)]
@@ -82,14 +81,35 @@ pub struct AccountState {
     pub block_number: u64,
 }
 
-/// What a registration holds: one item per (table, page).
+/// What a registration holds: an account's bin and an owner's holdings row (page 0), or the
+/// rows of an owner's tail (pages 1 on, one per row).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct RegItem {
     table: TableKind,
     page: u16,
     spec: ItemSpec,
-    /// The bin its key is in.
+    /// The bin (laid out in bins) or row (in rows) it reads.
     bin: u32,
+}
+
+/// What a lookup found: the records it read (a bin's, or each of a row's bins), the bucket's
+/// stash and row index, and the block they're at.
+struct Found {
+    records: Vec<Vec<u8>>,
+    stash: Vec<u8>,
+    rows: Vec<u64>,
+    block_number: u64,
+}
+
+impl Found {
+    /// Every entry of the records read and the stash.
+    fn entries(&self) -> Result<Vec<Entry>> {
+        let mut out = decode_bin(&self.stash)?;
+        for record in &self.records {
+            out.extend(decode_bin(record)?);
+        }
+        Ok(out)
+    }
 }
 
 /// A registration under a pseudonym: the RLWE secret its queries were made with, and its items.
@@ -107,8 +127,9 @@ struct Registration {
 }
 
 impl Registration {
-    fn holdings_pages(&self) -> u16 {
-        self.items.iter().filter(|i| i.table == TableKind::Holdings).count() as u16
+    /// A registration of an owner's tail (not of its account and row).
+    fn is_tail(&self) -> bool {
+        !self.items.is_empty() && self.items.iter().all(|i| i.table == TableKind::Holdings && i.page > 0)
     }
 
     fn lookups_left(&self) -> Option<u64> {
@@ -163,12 +184,17 @@ impl Saved {
         Ok(bytes)
     }
 
+    /// A saved state, of this version or before: registrations saved before holdings were laid
+    /// out in rows are left out (their tables are gone), their tokens kept.
     fn decode(bytes: &[u8]) -> Result<Self> {
-        match bytes.strip_prefix(&STATE_HEADER[..]) {
-            Some([STATE_VERSION, rest @ ..]) => Ok(wire::decode(rest)?),
-            Some(_) => Err(Error::Protocol("a saved state from a newer client".to_owned())),
-            None => Ok(wire::decode::<legacy::Saved>(bytes)?.into()),
-        }
+        let mut saved: Self = match bytes.strip_prefix(&STATE_HEADER[..]) {
+            Some([STATE_VERSION, rest @ ..]) => return Ok(wire::decode(rest)?),
+            Some([BINS_VERSION, rest @ ..]) => wire::decode(rest)?,
+            Some(_) => return Err(Error::Protocol("a saved state from a newer client".to_owned())),
+            None => wire::decode::<legacy::Saved>(bytes)?.into(),
+        };
+        saved.registrations.clear();
+        Ok(saved)
     }
 }
 
@@ -252,8 +278,8 @@ pub struct Status {
 pub struct AddressStatus {
     pub address: Address,
     /// Registered, unexpired and with lookups left: its lookups spend no token. A new layout of
-    /// megarpc's tables, or holdings outgrowing the pages registered, still take a new
-    /// registration (a token).
+    /// megarpc's tables, or holdings outgrowing a row (whose tail is registered on its own),
+    /// still take a new registration (a token).
     pub registered: bool,
     /// Lookups the registration has left, if registered and known.
     pub lookups_left: Option<u64>,
@@ -375,7 +401,7 @@ impl Client {
             let live = saved
                 .registrations
                 .iter()
-                .find(|r| r.address == address.0.0 && r.live(now))
+                .find(|r| r.address == address.0.0 && !r.is_tail() && r.live(now))
                 .filter(|_| !self.cfg.one_shot);
             AddressStatus {
                 address,
@@ -609,40 +635,95 @@ impl Client {
         }
     }
 
+    /// `address`'s registration: its account and holdings row, or (`tail`) its holdings' tail.
+    fn registration_of(&self, address: Address, tail: bool) -> Option<Registration> {
+        let state = self.state.lock().expect("state");
+        state.saved.registrations.iter().find(|r| r.address == address.0.0 && r.is_tail() == tail).cloned()
+    }
+
     fn registration(&self, address: Address) -> Option<Registration> {
-        self.state.lock().expect("state").saved.registrations.iter().find(|r| r.address == address.0.0).cloned()
+        self.registration_of(address, false)
     }
 
-    fn forget(&self, address: Address) {
-        self.state.lock().expect("state").saved.registrations.retain(|r| r.address != address.0.0);
+    fn forget(&self, address: Address, tail: bool) {
+        self.state
+            .lock()
+            .expect("state")
+            .saved
+            .registrations
+            .retain(|r| r.address != address.0.0 || r.is_tail() != tail);
     }
 
-    /// Registers queries for `address`'s account and its first `pages` holdings pages under a
-    /// fresh pseudonym, spending a token, and uploads them.
-    async fn register(&self, address: Address, pages: u16) -> Result<Registration> {
-        let now = self.platform.now();
-        let mut wanted: Vec<(TableKind, u16, Key)> = vec![(TableKind::Accounts, 0, account_key(&address.0.0))];
-        wanted.extend((0..pages).map(|p| (TableKind::Holdings, p, holdings_key(&address.0.0, p))));
-        let sk = SecretKey::generate(&mut *self.rng.lock().expect("rng"));
-        let mut items = Vec::with_capacity(wanted.len());
-        let mut queries = Vec::with_capacity(wanted.len());
-        for (table, page, key) in wanted {
+    /// Drops `address`'s registration (or its tail's) at megarpc and here.
+    async fn drop_registration(&self, address: Address, tail: bool) {
+        if let Some(old) = self.registration_of(address, tail) {
+            let _ = self.call(&Request::Unregister { pseudonym: old.pseudonym }, Class::Private).await;
+        }
+        self.forget(address, tail);
+    }
+
+    /// Where `address`'s holdings row is: its bucket (its account's, narrowed) and the row the
+    /// bucket's row index puts it in. Fetching the index shows megarpc the bucket, as registering
+    /// does.
+    async fn owner_row(&self, params: &TableParams, address: Address) -> Result<Location> {
+        let key = holdings_key(&address.0.0, 0);
+        let bucket = params.owner_bucket(&key);
+        let request = Request::Rows { chain_id: self.cfg.chain_id, table: params.table, bucket };
+        let Reply::Rows { epoch, generation, rows } = self.call(&request, Class::Private).await? else {
+            return Err(Error::Unexpected);
+        };
+        if epoch != params.epoch {
+            return Err(Error::Server { kind: ErrorKind::EpochGone, message: "the table was laid out anew".into() });
+        }
+        Ok(Location { bucket, generation, bin: row_of(&rows, &key) })
+    }
+
+    /// Where `address`'s record of `table` is, as an item to register: the account's bin, or the
+    /// holdings row.
+    async fn item_for(&self, params: &TableParams, address: Address) -> Result<RegItem> {
+        let at = match params.placement {
+            Placement::Bins => params.locate(&account_key(&address.0.0))?,
+            Placement::Rows => self.owner_row(params, address).await?,
+        };
+        let spec = ItemSpec { table: params.table, epoch: params.epoch, bucket: at.bucket, generation: at.generation };
+        Ok(RegItem { table: params.table, page: 0, spec, bin: at.bin as u32 })
+    }
+
+    /// Registers queries for `address`'s account and its holdings row under a fresh pseudonym,
+    /// spending a token, and uploads them: every address registers the same, whatever it holds.
+    async fn register(&self, address: Address) -> Result<Registration> {
+        let mut wanted = Vec::with_capacity(2);
+        for table in TableKind::ALL {
             // a table the endpoint doesn't serve for this chain is left out (reads of it fail)
             let params = match self.params(table, false).await {
                 Ok(p) => p,
-                Err(Error::Server { kind: ErrorKind::NotReady, .. }) if pages > 0 => continue,
+                Err(Error::Server { kind: ErrorKind::NotReady, .. }) => continue,
                 Err(e) => return Err(e),
             };
-            let at = params.locate(&key)?;
-            queries.push(self.queries(&params, &sk, at.bin)?);
-            items.push(RegItem { table, page, spec: params.item(&key)?, bin: at.bin as u32 });
+            if params.placement != table.placement() {
+                continue;
+            }
+            wanted.push((self.item_for(&params, address).await?, params));
         }
-        if items.is_empty() {
+        if wanted.is_empty() {
             return Err(Error::Server {
                 kind: ErrorKind::NotReady,
                 message: "megarpc serves no private tables yet".into(),
             });
         }
+        self.register_items(address, wanted).await
+    }
+
+    /// Registers `wanted` items under a fresh pseudonym, spending a token, and uploads their
+    /// queries.
+    async fn register_items(&self, address: Address, wanted: Vec<(RegItem, TableParams)>) -> Result<Registration> {
+        let now = self.platform.now();
+        let sk = SecretKey::generate(&mut *self.rng.lock().expect("rng"));
+        let mut queries = Vec::with_capacity(wanted.len());
+        for (item, params) in &wanted {
+            queries.push(self.queries(params, &sk, item.bin as usize)?);
+        }
+        let items: Vec<RegItem> = wanted.into_iter().map(|(item, _)| item).collect();
         let pseudonym: Pseudonym = self.random();
         let token = self.take_token()?;
         let reply = self
@@ -682,68 +763,86 @@ impl Client {
             lookups_allowed: Some(lookups),
             lookups_sent: 0,
         };
+        let tail = registration.is_tail();
         let mut state = self.state.lock().expect("state");
-        state.saved.registrations.retain(|r| r.address != address.0.0);
+        state.saved.registrations.retain(|r| r.address != address.0.0 || r.is_tail() != tail);
         state.saved.registrations.push(registration.clone());
         Ok(registration)
     }
 
-    /// A lookup's query: the bin's, then its digest record's (for checking the answer).
-    fn queries(&self, params: &TableParams, sk: &SecretKey, bin: usize) -> Result<Vec<u8>> {
+    /// A lookup's query: the bin's (or row's), then its digest record's (for checking the answer).
+    fn queries(&self, params: &TableParams, sk: &SecretKey, index: usize) -> Result<Vec<u8>> {
+        let rows = params.pir_params()?.rows();
+        let (digest, _) = digest_place(params.placement, rows, index);
         let mut rng = self.rng.lock().expect("rng");
-        let mut bytes = Query::new(&params.pir_params()?, sk, bin, &mut *rng)?.to_bytes();
-        bytes.extend(Query::new(&params.digest_params()?, sk, bin / DIGEST_ARITY, &mut *rng)?.to_bytes());
+        let mut bytes = Query::new(&params.query_params()?, sk, index, &mut *rng)?.to_bytes();
+        bytes.extend(Query::new(&params.digest_params()?, sk, digest, &mut *rng)?.to_bytes());
         Ok(bytes)
     }
 
     /// Decodes an answer and checks it against megarpc's signed root before anything in it is
     /// used. A failed check is reported, never retried: retrying would tell megarpc which answers
     /// a client rejects.
-    async fn open_answer(
-        &self,
-        table: TableKind,
-        sk: &SecretKey,
-        at: Location,
-        answer: &Answer,
-    ) -> Result<(Vec<u8>, Vec<u8>)> {
+    async fn open_answer(&self, table: TableKind, sk: &SecretKey, at: Location, answer: Answer) -> Result<Found> {
         let mut params = self.params(table, false).await?;
         if params.epoch != answer.epoch {
             params = self.params(table, true).await?;
         }
-        let bin = Response::from_bytes(&answer.response)?.decode(sk);
+        let size = params.query_params()?.response_bytes();
+        if answer.response.is_empty() || !answer.response.len().is_multiple_of(size) {
+            return Err(Error::Protocol("an answer of the wrong size".to_owned()));
+        }
+        let records = answer
+            .response
+            .chunks(size)
+            .map(|r| Ok(Response::from_bytes(r)?.decode(sk)))
+            .collect::<Result<Vec<_>>>()?;
         let digest = Response::from_bytes(&answer.proof.digest_response)?.decode(sk);
-        verify_answer(&params, &self.verifier, at, answer, &bin, &digest)?;
-        Ok((bin, answer.stash.clone()))
+        verify_answer(&params, &self.verifier, at, &answer, &records, &digest)?;
+        Ok(Found { records, stash: answer.stash, rows: answer.rows, block_number: answer.block_number })
     }
 
-    /// A registration for `address` covering at least `pages` holdings pages.
-    async fn registered(&self, address: Address, pages: u16) -> Result<Registration> {
+    /// `address`'s registration for its account and holdings row, made if there's none live.
+    async fn registered(&self, address: Address) -> Result<Registration> {
         if let Some(r) = self.registration(address)
             && r.live(self.platform.now())
-            && (r.holdings_pages() >= pages || !r.items.iter().any(|i| i.table == TableKind::Holdings))
         {
             return Ok(r);
         }
-        let step = PAGE_SCHEDULE.iter().copied().find(|&s| s >= pages).unwrap_or(*PAGE_SCHEDULE.last().unwrap_or(&1));
-        if let Some(old) = self.registration(address) {
-            let _ = self.call(&Request::Unregister { pseudonym: old.pseudonym }, Class::Private).await;
-        }
-        self.register(address, step).await
+        self.drop_registration(address, false).await;
+        self.register(address).await
     }
 
-    /// The value under `key` in `table`, and the block it's at.
-    async fn read(&self, address: Address, table: TableKind, page: u16, key: Key) -> Result<(Option<Vec<u8>>, u64)> {
-        self.guard(Class::Private)?;
-        if self.cfg.one_shot {
-            return self.read_one_shot(table, key).await;
+    /// Looks registered item `index` up.
+    async fn lookup(&self, r: &Registration, index: usize) -> Result<Found> {
+        self.lookup_sent(r.pseudonym);
+        let reply = self.call(&Request::Lookup { pseudonym: r.pseudonym, item: index as u16 }, Class::Private).await?;
+        let Reply::Answer(answer) = reply else { return Err(Error::Unexpected) };
+        let item = &r.items[index];
+        if answer.epoch != item.spec.epoch || answer.generation != item.spec.generation {
+            return Err(Error::Protocol("an answer for another layout".to_owned()));
         }
+        let sk = SecretKey::from_bytes(&r.secret)?;
+        let at = Location { bucket: item.spec.bucket, generation: item.spec.generation, bin: item.bin as usize };
+        self.open_answer(item.table, &sk, at, answer).await
+    }
+
+    /// `address`'s record of `table` (its account's bin, or its holdings row), read privately.
+    async fn read(&self, address: Address, table: TableKind) -> Result<Found> {
+        self.guard(Class::Private)?;
         for attempt in 0..2 {
-            let r = self.registered(address, page + u16::from(table == TableKind::Holdings)).await?;
-            let Some(index) = r.items.iter().position(|i| i.table == table && i.page == page) else {
+            if self.cfg.one_shot {
+                let params = self.params(table, attempt > 0).await?;
+                match self.one_shot(&params, self.item_for(&params, address).await?).await {
+                    Err(Error::Server { kind: ErrorKind::EpochGone, .. }) if attempt == 0 => continue,
+                    found => return found,
+                }
+            }
+            let r = self.registered(address).await?;
+            let Some(index) = r.items.iter().position(|i| i.table == table) else {
                 // registered while the table wasn't served: register again if it is now
                 if attempt == 0 && self.params(table, true).await.is_ok() {
-                    let _ = self.call(&Request::Unregister { pseudonym: r.pseudonym }, Class::Private).await;
-                    self.forget(address);
+                    self.drop_registration(address, false).await;
                     continue;
                 }
                 return Err(Error::Server {
@@ -751,28 +850,14 @@ impl Client {
                     message: format!("megarpc serves no {} table for this chain", table.as_str()),
                 });
             };
-            self.lookup_sent(r.pseudonym);
-            match self.call(&Request::Lookup { pseudonym: r.pseudonym, item: index as u16 }, Class::Private).await {
-                Ok(Reply::Answer(answer)) => {
-                    let item = &r.items[index];
-                    let spec = item.spec;
-                    if answer.epoch != spec.epoch || answer.generation != spec.generation {
-                        return Err(Error::Protocol("an answer for another layout".to_owned()));
-                    }
-                    let sk = SecretKey::from_bytes(&r.secret)?;
-                    let at = Location { bucket: spec.bucket, generation: spec.generation, bin: item.bin as usize };
-                    let (bin, stash) = self.open_answer(table, &sk, at, &answer).await?;
-                    let (bin, stash) = (decode_bin(&bin)?, decode_bin(&stash)?);
-                    return Ok((find(&key, &bin, &stash).map(<[u8]>::to_vec), answer.block_number));
-                }
-                Ok(_) => return Err(Error::Unexpected),
+            match self.lookup(&r, index).await {
+                Ok(found) => return Ok(found),
                 Err(Error::Server {
                     kind: ErrorKind::EpochGone | ErrorKind::UnknownPseudonym | ErrorKind::Quota,
                     ..
                 }) if attempt == 0 => {
                     // the layout moved on, or the registration ran out: start over
-                    let _ = self.call(&Request::Unregister { pseudonym: r.pseudonym }, Class::Private).await;
-                    self.forget(address);
+                    self.drop_registration(address, false).await;
                     self.state.lock().expect("state").params.clear();
                 }
                 Err(e) => return Err(e),
@@ -781,33 +866,30 @@ impl Client {
         Err(Error::Protocol("the table's layout keeps changing".to_owned()))
     }
 
-    async fn read_one_shot(&self, table: TableKind, key: Key) -> Result<(Option<Vec<u8>>, u64)> {
-        for attempt in 0..2 {
-            let params = self.params(table, attempt > 0).await?;
-            let at = params.locate(&key)?;
-            let sk = SecretKey::generate(&mut *self.rng.lock().expect("rng"));
-            let query = self.queries(&params, &sk, at.bin)?;
-            let token = self.take_token()?;
-            let request = Request::OneShot { token, chain_id: self.cfg.chain_id, item: params.item(&key)?, query };
-            match self.call(&request, Class::Private).await {
-                Ok(Reply::Answer(answer)) => {
-                    let (bin, stash) = self.open_answer(table, &sk, at, &answer).await?;
-                    let (bin, stash) = (decode_bin(&bin)?, decode_bin(&stash)?);
-                    return Ok((find(&key, &bin, &stash).map(<[u8]>::to_vec), answer.block_number));
-                }
-                Ok(_) => return Err(Error::Unexpected),
-                Err(Error::Server { kind: ErrorKind::EpochGone, .. }) if attempt == 0 => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Err(Error::Protocol("the table's layout keeps changing".to_owned()))
+    /// Sends one lookup whole, unregistered: a token and the full query.
+    async fn one_shot(&self, params: &TableParams, item: RegItem) -> Result<Found> {
+        let sk = SecretKey::generate(&mut *self.rng.lock().expect("rng"));
+        let query = self.queries(params, &sk, item.bin as usize)?;
+        let token = self.take_token()?;
+        let request = Request::OneShot { token, chain_id: self.cfg.chain_id, item: item.spec, query };
+        let Reply::Answer(answer) = self.call(&request, Class::Private).await? else {
+            return Err(Error::Unexpected);
+        };
+        let at = Location { bucket: item.spec.bucket, generation: item.spec.generation, bin: item.bin as usize };
+        self.open_answer(params.table, &sk, at, answer).await
     }
 
     /// `address`'s account (zero if it has none), read privately.
     pub async fn account(&self, address: Address) -> Result<AccountState> {
-        let (value, block_number) = self.read(address, TableKind::Accounts, 0, account_key(&address.0.0)).await?;
-        let Some(value) = value else { return Ok(AccountState { block_number, ..Default::default() }) };
-        let record = AccountRecord::decode(&value)?;
+        let found = self.read(address, TableKind::Accounts).await?;
+        let key = account_key(&address.0.0);
+        let bin = decode_bin(found.records.first().ok_or(Error::Unexpected)?)?;
+        let stash = decode_bin(&found.stash)?;
+        let block_number = found.block_number;
+        let Some(value) = find(&key, &bin, &stash) else {
+            return Ok(AccountState { block_number, ..Default::default() });
+        };
+        let record = AccountRecord::decode(value)?;
         Ok(AccountState {
             nonce: record.nonce,
             balance: U256::from_be_slice(&record.balance),
@@ -816,24 +898,103 @@ impl Client {
         })
     }
 
-    /// `address`'s token holdings, read privately: every registered page, every time (so the
-    /// number of lookups doesn't depend on what the owner holds).
+    /// `address`'s token holdings, read privately: its holdings row whatever it holds, and for an
+    /// owner too large for a row its tail's rows as well (registered on their own). An owner
+    /// larger than megarpc keeps privately is [`Error::Truncated`]: ask in the clear.
     pub async fn holdings(&self, address: Address) -> Result<(Vec<Holding>, u64)> {
-        let (first, block) = self.read(address, TableKind::Holdings, 0, holdings_key(&address.0.0, 0)).await?;
-        let records = self.params(TableKind::Holdings, false).await?.records;
-        let first = first.map(|v| HoldingsPage::decode(&v, records)).transpose()?;
-        let pages = first.as_ref().map_or(1, |p| p.pages.max(1));
-        let mut holdings = first.map(|p| p.holdings).unwrap_or_default();
-        let registered = self.registration(address).map_or(pages, |r| r.holdings_pages().max(pages));
-        for page in 1..registered {
-            let (value, _) = self.read(address, TableKind::Holdings, page, holdings_key(&address.0.0, page)).await?;
-            if page < pages {
-                let value = value.ok_or(Error::Protocol("a holdings page is missing".to_owned()))?;
-                let p = HoldingsPage::decode(&value, records)?;
-                holdings.extend(p.holdings);
+        let found = self.read(address, TableKind::Holdings).await?;
+        let params = self.params(TableKind::Holdings, false).await?;
+        let key = holdings_key(&address.0.0, 0);
+        let row = self.registration(address).and_then(|r| r.items.into_iter().find(|i| i.table == TableKind::Holdings));
+        if let Some(item) = row.filter(|_| !self.cfg.one_shot)
+            && row_of(&found.rows, &key) != item.bin as usize
+        {
+            // the bucket's row index moved the owner without a new generation: register again
+            self.forget(address, false);
+            return Err(Error::Protocol("the owner's row moved within its bucket's layout".to_owned()));
+        }
+        let owner = owner_of(&key);
+        let pointer_key = tail_key(&owner);
+        let mut entries: Vec<Entry> = found.entries()?.into_iter().filter(|(k, _)| owner_of(k) == owner).collect();
+        let pointer =
+            entries.iter().find(|(k, _)| *k == pointer_key).map(|(_, v)| TailPointer::decode(v)).transpose()?;
+        match pointer {
+            Some(p) if p.truncated => return Err(Error::Truncated),
+            Some(p) => entries.extend(self.read_tail(address, &params, &p).await?),
+            None => {
+                if self.registration_of(address, true).is_some() {
+                    self.drop_registration(address, true).await;
+                }
             }
         }
-        Ok((holdings, block))
+        let mut pages = std::collections::BTreeMap::new();
+        for (k, v) in entries.iter().filter(|(k, _)| *k != pointer_key && owner_of(k) == owner) {
+            let number = u16::from_be_bytes([k[OWNER_BYTES], k[OWNER_BYTES + 1]]);
+            pages.insert(number, HoldingsPage::decode(v, params.records)?);
+        }
+        let Some(count) = pages.get(&0).map(|p| p.pages) else { return Ok((Vec::new(), found.block_number)) };
+        let mut holdings = Vec::new();
+        for n in 0..count {
+            let page = pages.remove(&n).ok_or(Error::Protocol("a holdings page is missing".to_owned()))?;
+            holdings.extend(page.holdings);
+        }
+        Ok((holdings, found.block_number))
+    }
+
+    /// The records of an owner's tail `pointer` points at: every row of it, registered on their
+    /// own (a pseudonym and token of their own), so megarpc can't tie them to the owner's row
+    /// by registration.
+    async fn read_tail(&self, address: Address, params: &TableParams, pointer: &TailPointer) -> Result<Vec<Entry>> {
+        let at = params.tail_rows(pointer)?;
+        let item = |(j, at): (usize, &Location)| RegItem {
+            table: TableKind::Holdings,
+            page: j as u16 + 1,
+            spec: ItemSpec {
+                table: TableKind::Holdings,
+                epoch: params.epoch,
+                bucket: at.bucket,
+                generation: at.generation,
+            },
+            bin: at.bin as u32,
+        };
+        let wanted: Vec<RegItem> = at.iter().enumerate().map(item).collect();
+        let mut entries = Vec::new();
+        if self.cfg.one_shot {
+            for w in wanted {
+                entries.extend(self.one_shot(params, w).await?.entries()?);
+            }
+            return Ok(entries);
+        }
+        for attempt in 0..2 {
+            let r = match self.registration_of(address, true) {
+                Some(r) if r.live(self.platform.now()) && r.items == wanted => r,
+                _ => {
+                    self.drop_registration(address, true).await;
+                    let with_params = wanted.iter().map(|w| (w.clone(), params.clone())).collect();
+                    self.register_items(address, with_params).await?
+                }
+            };
+            entries.clear();
+            let mut failed = None;
+            for index in 0..r.items.len() {
+                match self.lookup(&r, index).await {
+                    Ok(found) => entries.extend(found.entries()?),
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
+                }
+            }
+            match failed {
+                None => return Ok(entries),
+                Some(Error::Server {
+                    kind: ErrorKind::EpochGone | ErrorKind::UnknownPseudonym | ErrorKind::Quota,
+                    ..
+                }) if attempt == 0 => self.drop_registration(address, true).await,
+                Some(e) => return Err(e),
+            }
+        }
+        Err(Error::Protocol("the table's layout keeps changing".to_owned()))
     }
 
     /// A JSON-RPC request in the clear (megarpc sees it, not its sender), spending a token.
@@ -855,12 +1016,14 @@ impl Client {
         serde_json::from_str(&response).map_err(|e| Error::Protocol(format!("megarpc's JSON-RPC reply: {e}")))
     }
 
-    /// Forgets `address`'s registration at megarpc and here.
+    /// Forgets `address`'s registrations (its row's and its tail's) at megarpc and here.
     pub async fn unregister(&self, address: Address) -> Result<()> {
-        if let Some(r) = self.registration(address) {
-            self.call(&Request::Unregister { pseudonym: r.pseudonym }, Class::Private).await?;
+        for tail in [false, true] {
+            if let Some(r) = self.registration_of(address, tail) {
+                self.call(&Request::Unregister { pseudonym: r.pseudonym }, Class::Private).await?;
+            }
+            self.forget(address, tail);
         }
-        self.forget(address);
         Ok(())
     }
 }
@@ -893,9 +1056,8 @@ mod tests {
     #[test]
     fn a_state_saved_before_versions_still_loads() {
         let saved = Saved::decode(&wire::encode(&legacy_state()).unwrap()).unwrap();
-        let r = &saved.registrations[0];
-        assert_eq!((r.address, r.pseudonym, r.expires_at, r.items[0].bin), ([1; 20], [2; 32], 8, 7));
-        assert_eq!((r.lookups_allowed, r.lookups_sent, r.lookups_left()), (None, 0, None));
+        // its tokens; its registrations were for holdings laid out in bins, which are gone
+        assert!(saved.registrations.is_empty());
         let pool: Vec<_> = saved.pool.iter().map(|t| (t.proof.nullifier, t.expires_at)).collect();
         assert_eq!(pool, [(Digest([1; 8]), None), (Digest([2; 8]), None)]);
         assert_eq!(
@@ -907,6 +1069,27 @@ mod tests {
         let bytes = saved.encode().unwrap();
         assert!(bytes.starts_with(&STATE_HEADER));
         assert_eq!(format!("{:?}", Saved::decode(&bytes).unwrap()), format!("{saved:?}"));
+    }
+
+    #[test]
+    fn registrations_saved_while_holdings_were_in_bins_are_left_out() {
+        let spec = ItemSpec { table: TableKind::Holdings, epoch: 4, bucket: 5, generation: 6 };
+        let registration = Registration {
+            address: [1; 20],
+            pseudonym: [2; 32],
+            secret: vec![3; 5],
+            items: vec![RegItem { table: TableKind::Holdings, page: 0, spec, bin: 7 }],
+            expires_at: 8,
+            lookups_allowed: Some(9),
+            lookups_sent: 1,
+        };
+        let state = Saved { registrations: vec![registration], pool: vec![], pending: vec![] };
+        let mut bytes = STATE_HEADER.to_vec();
+        bytes.push(BINS_VERSION);
+        bytes.extend(wire::encode(&state).unwrap());
+        assert!(Saved::decode(&bytes).unwrap().registrations.is_empty());
+        // saved now, they stay
+        assert_eq!(Saved::decode(&state.encode().unwrap()).unwrap().registrations.len(), 1);
     }
 
     #[test]

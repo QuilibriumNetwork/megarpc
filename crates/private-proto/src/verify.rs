@@ -1,11 +1,14 @@
 //! Checking an answer against megarpc's signed table root: the client's half of the integrity tree.
 //!
-//! What a check proves: the bin the client decoded (and the stash it was handed) are what the
-//! table held at the answer's block, under the root megarpc signed for that block, which commits
-//! to every bin of every bucket. It doesn't prove the table matches the chain's state root.
+//! What a check proves: the bin (or row of bins) the client decoded, the stash it was handed and,
+//! laid out in rows, the bucket's row index are what the table held at the answer's block, under
+//! the root megarpc signed for that block, which commits to every bin of every bucket. It doesn't
+//! prove the table matches the chain's state root.
 
 use crate::signed::{Context, Verifier};
-use crate::tables::{DIGEST_ARITY, bin_hash, bucket_root, digest_hash, digest_records, stash_hash, verify_path};
+use crate::tables::{
+    Placement, bin_hash, bucket_root, digest_count, digest_hash, digest_place, row_bucket_root, stash_hash, verify_path,
+};
 use crate::wire::{Answer, Location, TableParams, TableRoot};
 
 /// Why an answer didn't check out.
@@ -23,14 +26,15 @@ pub enum IntegrityError {
     Bucket,
 }
 
-/// Checks `answer` for the bin at `at`, given the bin's record and its digest record as the
-/// client decoded them, against the root megarpc signed (`verifier` holds its pinned key).
+/// Checks `answer` for the bin (laid out in bins) or row (in rows) at `at`, given what the client
+/// decoded of it (the bin's record, or the row's, one per column) and its digest record, against
+/// the root megarpc signed (`verifier` holds its pinned key).
 pub fn verify_answer(
     params: &TableParams,
     verifier: &Verifier,
     at: Location,
     answer: &Answer,
-    bin_record: &[u8],
+    records: &[Vec<u8>],
     digest_record: &[u8],
 ) -> Result<TableRoot, IntegrityError> {
     let proof = &answer.proof;
@@ -45,17 +49,36 @@ pub fn verify_answer(
     {
         return Err(IntegrityError::WrongRoot);
     }
-    let slot = at.bin % DIGEST_ARITY;
-    if digest_record.get(slot * 32..(slot + 1) * 32) != Some(bin_hash(bin_record).as_slice()) {
+    let pir = params.pir_params().map_err(|_| IntegrityError::WrongRoot)?;
+    // a bin's index, or each of a row's bins' (row + column * rows)
+    let bins: Vec<usize> = match params.placement {
+        Placement::Bins => vec![at.bin],
+        Placement::Rows => (0..pir.cols()).map(|col| at.bin + col * pir.rows()).collect(),
+    };
+    if records.len() != bins.len() || at.bin >= pir.records() {
         return Err(IntegrityError::Bin);
     }
-    let bins = params.pir_params().map_err(|_| IntegrityError::WrongRoot)?.records();
-    if proof.digest_hashes.len() != digest_records(bins)
-        || proof.digest_hashes.get(at.bin / DIGEST_ARITY) != Some(&digest_hash(digest_record))
+    let mut record_index = None;
+    for (bin, record) in bins.iter().zip(records) {
+        let (r, slot) = digest_place(params.placement, pir.rows(), *bin);
+        if record_index.is_some_and(|i| i != r)
+            || digest_record.get(slot * 32..(slot + 1) * 32) != Some(bin_hash(record).as_slice())
+        {
+            return Err(IntegrityError::Bin);
+        }
+        record_index = Some(r);
+    }
+    let r = record_index.ok_or(IntegrityError::Bin)?;
+    if proof.digest_hashes.len() != digest_count(params.placement, pir.records(), pir.rows())
+        || proof.digest_hashes.get(r) != Some(&digest_hash(digest_record))
     {
         return Err(IntegrityError::Digest);
     }
-    let leaf = bucket_root(at.bucket, at.generation, &stash_hash(&answer.stash), &proof.digest_hashes);
+    let stash = stash_hash(&answer.stash);
+    let leaf = match params.placement {
+        Placement::Bins => bucket_root(at.bucket, at.generation, &stash, &proof.digest_hashes),
+        Placement::Rows => row_bucket_root(at.bucket, at.generation, &stash, &answer.rows, &proof.digest_hashes),
+    };
     if !verify_path(&leaf, at.bucket as usize, &proof.bucket_path, &root.root) {
         return Err(IntegrityError::Bucket);
     }

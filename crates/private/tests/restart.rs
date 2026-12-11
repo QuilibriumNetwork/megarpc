@@ -11,12 +11,12 @@ use std::time::Duration;
 use alloy_primitives::{Address, B256, Bytes, I256, U256};
 use alloy_sol_types::SolValue;
 use async_trait::async_trait;
-use megarpc_private::table::Table;
+use megarpc_private::table::{LayoutSpec, Table, TableBuilder};
 use megarpc_private::testing::FakeNode;
 use megarpc_private::{ChainTables, ServerKeys, TableSettings};
 use megarpc_private_client::proto::signed::Signer;
 use megarpc_private_client::proto::tables::{
-    AccountRecord, HoldingKind, HoldingsPage, TableKind, account_key, holdings_key,
+    AccountRecord, HoldingKind, HoldingsPage, Placement, TableKind, account_key, holdings_key,
 };
 use megarpc_store::{BalanceSource, ChainStore};
 use megarpc_types::{
@@ -353,13 +353,34 @@ async fn a_holdings_table_laid_out_before_is_built_again() {
     drop((accounts_table, holdings_table));
     r.stop().await;
 
-    // both on disk as tables were before they recorded their records' layout
+    // the accounts table as tables were before they recorded their records' layout, and the
+    // holdings table as one laid out in bins then
     megarpc_private::table::write_manifest_as_before(&dirs.0).unwrap();
-    megarpc_private::table::write_manifest_as_before(&dirs.1).unwrap();
+    std::fs::remove_dir_all(&dirs.1).unwrap();
+    let tables_dir = dirs.1.parent().unwrap();
+    let work = tables_dir.join("old-build");
+    let mut old = TableBuilder::create(&work, tables_dir, TableKind::Holdings, CHAIN).unwrap();
+    old.push(holdings_key(&owner.0.0, 0), &[1, 0, 0]).unwrap();
+    let spec = LayoutSpec {
+        epoch: epochs.1,
+        max_bins_log2: 5,
+        growth: 1,
+        stash_bytes: 4096,
+        block: (1, h1.0),
+        placement: Placement::Bins,
+        nest_with: 0,
+    };
+    let old = old.finish(&spec, b"", &|| false).unwrap().unwrap();
+    TableBuilder::discard(&work);
+    megarpc_private::table::write_manifest_as_before(old.dir()).unwrap();
+    drop(old);
+
     let r = run(&w);
     let mut rebuilt = None;
     for _ in 0..600 {
-        if let Some(t) = r.tables.table(TableKind::Holdings).filter(|t| t.records == TableKind::Holdings.records()) {
+        if let Some(t) = r.tables.table(TableKind::Holdings) {
+            // never served meanwhile: holdings in bins showed which owner had several pages
+            assert_eq!(t.shape().placement, Placement::Rows, "a table laid out in bins was served");
             rebuilt = Some(t);
             break;
         }
@@ -367,10 +388,14 @@ async fn a_holdings_table_laid_out_before_is_built_again() {
     }
     let holdings_table = rebuilt.expect("the holdings table built again");
     assert_ne!(holdings_table.epoch, epochs.1);
+    assert_eq!(holdings_table.records, TableKind::Holdings.records());
     assert_eq!(holding(&holdings_table, owner, token), Some(500));
     // accounts are laid out as they were: that table is kept
     let accounts_table = r.at(TableKind::Accounts, 1, h1).await;
     assert_eq!((accounts_table.epoch, accounts_table.records), (epochs.0, TableKind::Accounts.records()));
+    // the holdings table's owners' buckets nest with the accounts table's
+    let (owners, accounts) = (holdings_table.owner_buckets(), accounts_table.shape().buckets);
+    assert!(owners.is_multiple_of(accounts) || accounts.is_multiple_of(owners), "{owners} and {accounts}");
     r.stop().await;
 }
 

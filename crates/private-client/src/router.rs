@@ -15,6 +15,9 @@
 //!   including `eth_call`, `eth_estimateGas`, `eth_sendRawTransaction` and other block tags. A
 //!   request's id is replaced before it leaves, so ids don't link requests.
 //!
+//! An address holding more than megarpc keeps privately (its pointer says so) has its holdings
+//! requests sent visibly instead.
+//!
 //! What megarpc can still learn: a lookup's bucket, and the content (not the sender) of every
 //! visible request. `eth_call`'s calldata often names the caller's own address.
 
@@ -219,7 +222,7 @@ impl Client {
         match (selector, words.len() / 32) {
             (BALANCE_OF, 1) => {
                 let Some(owner) = word_address(words) else { return Ok(None) };
-                let (holdings, _) = self.holdings(owner).await?;
+                let Some((holdings, _)) = self.kept_holdings(owner).await? else { return Ok(None) };
                 let listed: Vec<&Holding> = holdings.iter().filter(of).collect();
                 Ok(match listed.first().map(|h| h.kind) {
                     Some(HoldingKind::Erc20) => Some(word(amount(listed[0]))),
@@ -230,7 +233,7 @@ impl Client {
             (BALANCE_OF_ID, 2) => {
                 let Some(owner) = word_address(&words[..32]) else { return Ok(None) };
                 let id = &words[32..];
-                let (holdings, _) = self.holdings(owner).await?;
+                let Some((holdings, _)) = self.kept_holdings(owner).await? else { return Ok(None) };
                 let listed: Vec<&Holding> =
                     holdings.iter().filter(of).filter(|h| h.kind == HoldingKind::Erc1155).collect();
                 if listed.is_empty() {
@@ -241,8 +244,11 @@ impl Client {
             }
             (OWNER_OF, 1) => {
                 let id = U256::from_be_slice(words);
-                for (owner, _, _) in self.registrations() {
-                    let (holdings, _) = self.holdings(owner).await?;
+                let mut owners: Vec<Address> = self.registrations().into_iter().map(|(owner, _, _)| owner).collect();
+                owners.sort();
+                owners.dedup();
+                for owner in owners {
+                    let Some((holdings, _)) = self.kept_holdings(owner).await? else { return Ok(None) };
                     if holdings.iter().filter(of).any(|h| h.kind == HoldingKind::Erc721 && self::id(h) == id) {
                         return Ok(Some(json!(format!("0x{}", alloy_primitives::hex::encode(owner.into_word())))));
                     }
@@ -250,6 +256,16 @@ impl Client {
                 Ok(None)
             }
             _ => Ok(None),
+        }
+    }
+
+    /// `owner`'s holdings, or `None` if it holds more than megarpc keeps privately (the request
+    /// then goes in the clear).
+    async fn kept_holdings(&self, owner: Address) -> Result<Option<(Vec<Holding>, u64)>, RpcError> {
+        match self.holdings(owner).await {
+            Ok(found) => Ok(Some(found)),
+            Err(Error::Truncated) => Ok(None),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -266,7 +282,9 @@ impl Client {
                 (a.balance, a.block_number)
             }
             Asset::Erc20(token) | Asset::Erc721 { contract: token, .. } | Asset::Erc1155 { contract: token, .. } => {
-                let (holdings, block) = self.holdings(owner).await?;
+                let Some((holdings, block)) = self.kept_holdings(owner).await? else {
+                    return self.forward("megarpc_getBalance", params.clone()).await;
+                };
                 let found = holdings.iter().find(|h| h.token == token.0.0 && asset_of(h) == asset);
                 (found.map_or(U256::ZERO, amount), block)
             }
@@ -282,7 +300,9 @@ impl Client {
 
     async fn get_tokens(&self, params: &Value) -> Result<Value, RpcError> {
         let owner = address(params.get("owner"))?;
-        let (holdings, _) = self.holdings(owner).await?;
+        let Some((holdings, _)) = self.kept_holdings(owner).await? else {
+            return self.forward("megarpc_getTokens", params.clone()).await;
+        };
         Ok(Value::Array(
             ordered(holdings)
                 .iter()
@@ -304,7 +324,9 @@ impl Client {
 
     async fn get_nfts(&self, params: &Value) -> Result<Value, RpcError> {
         let owner = address(params.get("owner"))?;
-        let (holdings, _) = self.holdings(owner).await?;
+        let Some((holdings, _)) = self.kept_holdings(owner).await? else {
+            return self.forward("megarpc_getNFTs", params.clone()).await;
+        };
         Ok(Value::Array(
             ordered(holdings)
                 .iter()
@@ -327,7 +349,9 @@ impl Client {
         let chain = self.chain();
         let owner = address(params.get("address"))?;
         let native = self.account(owner).await?;
-        let (holdings, _) = self.holdings(owner).await?;
+        let Some((holdings, _)) = self.kept_holdings(owner).await? else {
+            return self.forward("megarpc_getHoldings", params.clone()).await;
+        };
         let mut items = vec![json!({
             "asset": ids::format_asset(chain, &Asset::Native),
             "kind": "native",

@@ -11,6 +11,13 @@
 //! the bin, then the stash. Tables are built by [`TableBuilder`], which spills entries to disk and
 //! lays buckets out one group at a time, so building doesn't hold the table in memory either.
 //!
+//! **Rows.** A table laid out in rows ([`Placement::Rows`], the holdings) places owners instead
+//! (see [`rows`]): an owner's records share one row of its bucket, owners packed in key order to
+//! [`ROW_FILL`] of a row so they can grow in place, and each bucket keeps its row index. Its file
+//! also keeps its bins' plain bytes, row after row, so an owner's row is read in one go. An
+//! owner too large for a row keeps its first page and a [`TailPointer`] there, and the rest in a
+//! slot of a tail tier (buckets after the owners').
+//!
 //! **Integrity.** Each bucket also keeps its bins' hashes, [`DIGEST_ARITY`] to a digest record,
 //! in a small second PIR database at the end of its file; its root commits to its stash and every
 //! digest record, and the table's root is the Merkle root over its buckets' roots, signed for each
@@ -36,8 +43,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use megarpc_private_proto::pir::{self, Answerer, N, Params, Query, TILE};
 use megarpc_private_proto::signed::Signed;
 use megarpc_private_proto::tables::{
-    DIGEST_ARITY, Entry, Key, TableKind, bin_hash, bin_of, bucket_of, bucket_root, decode_bin, digest_hash,
-    digest_records, encode_bin, entry_bytes, merkle_path, merkle_root, stash_hash,
+    Entry, Key, Placement, TableKind, bin_hash, bin_of, bucket_of, bucket_root, decode_bin, digest_count, digest_hash,
+    digest_place, encode_bin, entry_bytes, merkle_path, merkle_root, row_bucket_root, stash_hash,
 };
 use megarpc_private_proto::wire::{Answer, AnswerProof, TableParams, TableRoot};
 use parking_lot::{Mutex, RwLock};
@@ -46,6 +53,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{Error, Result};
+
+mod rows;
+
+pub use rows::{ROW_FILL, TAIL_TIERS};
 
 /// The fill a fresh layout aims at: half of every bin's bytes, so updates have room.
 const TARGET_FILL: f64 = 0.5;
@@ -160,50 +171,76 @@ fn bucket_file(bucket: u32, generation: u32) -> String {
 pub struct Shape {
     pub buckets: u32,
     pub pir: Params,
+    pub placement: Placement,
 }
 
 impl Shape {
-    /// The shape for `entries_bytes` bytes of entries, with buckets of at most 2^max_bins_log2
-    /// bins (the per-lookup budget), scaled up `growth` times for room.
+    /// The shape for `entries_bytes` bytes of entries laid out in bins, with buckets of at most
+    /// 2^max_bins_log2 bins (the per-lookup budget), scaled up `growth` times for room.
     pub fn for_bytes(entries_bytes: usize, max_bins_log2: u32, growth: usize) -> Result<Self> {
-        let probe = Params::new(MIN_BINS_LOG2 / 2, MIN_BINS_LOG2 / 2)?;
-        let usable = (probe.record_bytes() - 2) as f64 * TARGET_FILL;
-        let bins_needed = ((entries_bytes * growth.max(1)) as f64 / usable).ceil() as usize;
+        Self::fill(entries_bytes * growth.max(1), max_bins_log2, TARGET_FILL, Placement::Bins)
+    }
+
+    /// The shape for `bytes` filling bins to `fill`: one bucket of as many bins as needed (a
+    /// power of two) if that's within the budget, else as many buckets at the budget as needed.
+    fn fill(bytes: usize, max_bins_log2: u32, fill: f64, placement: Placement) -> Result<Self> {
+        let usable = (BIN_BYTES - 2) as f64 * fill;
+        let bins_needed = (bytes as f64 / usable).ceil() as usize;
         let max_log2 = max_bins_log2.max(MIN_BINS_LOG2);
         if bins_needed <= 1 << max_log2 {
-            // one bucket, as many bins as needed (a power of two)
             let log2 = bins_needed.max(1).next_power_of_two().trailing_zeros().max(MIN_BINS_LOG2);
-            return Ok(Self { buckets: 1, pir: params_for(log2)? });
+            return Ok(Self { buckets: 1, pir: params_for(log2)?, placement });
         }
-        // buckets at the budget, as many as needed
         let buckets = bins_needed.div_ceil(1 << max_log2) as u32;
-        Ok(Self { buckets, pir: params_for(max_log2)? })
+        Ok(Self { buckets, pir: params_for(max_log2)?, placement })
     }
 
     /// A larger shape: twice the bins per bucket below the budget, a quarter more buckets at it.
     pub fn larger(&self, max_bins_log2: u32) -> Result<Self> {
         let log2 = self.pir.nu1 + self.pir.nu2;
         if log2 < max_bins_log2 {
-            Ok(Self { buckets: self.buckets, pir: params_for(log2 + 1)? })
+            Ok(Self { pir: params_for(log2 + 1)?, ..*self })
         } else {
-            Ok(Self { buckets: self.buckets + self.buckets.div_ceil(4), pir: self.pir })
+            Ok(Self { buckets: self.buckets + self.buckets.div_ceil(4), ..*self })
         }
     }
 
     /// The shape a manifest or a build's state records.
-    fn from_header(buckets: u32, header: &[u8]) -> Result<Self> {
-        Ok(Self { buckets, pir: Query::params_from_header(header)? })
+    fn from_header(buckets: u32, header: &[u8], placement: Placement) -> Result<Self> {
+        Ok(Self { buckets, pir: Query::params_from_header(header)?, placement })
     }
 
     pub fn buckets(&self) -> usize {
         self.buckets as usize
     }
 
+    /// Digest records a bucket has.
+    fn digest_count(&self) -> usize {
+        digest_count(self.placement, self.pir.records(), self.pir.rows())
+    }
+
+    /// Where bin `bin`'s hash is: its digest record and slot.
+    fn digest_place(&self, bin: usize) -> (usize, usize) {
+        digest_place(self.placement, self.pir.rows(), bin)
+    }
+
     /// The digest database's parameters: enough records for every bin's hash.
     pub fn digest(&self) -> Params {
-        let records = digest_records(self.pir.records());
-        let log2 = records.next_power_of_two().trailing_zeros().max(MIN_BINS_LOG2);
+        let log2 = self.digest_count().next_power_of_two().trailing_zeros().max(MIN_BINS_LOG2);
         params_for(log2).expect("small shapes are valid")
+    }
+
+    /// The parameters a lookup's main query is made with: a bin's, or a whole row's.
+    pub fn query_params(&self) -> Params {
+        match self.placement {
+            Placement::Bins => self.pir,
+            Placement::Rows => Params { nu2: 0, ..self.pir },
+        }
+    }
+
+    /// Bytes of a lookup's query: the bin's (or row's), then its digest record's.
+    pub fn query_bytes(&self) -> usize {
+        self.query_params().query_bytes() + self.digest().query_bytes()
     }
 
     /// Values in a bucket's main database (the digest database follows them).
@@ -211,16 +248,35 @@ impl Shape {
         self.pir.records() * N
     }
 
+    /// Where a bucket's file keeps its bins' plain bytes (laid out in rows), row after row.
+    fn plain_offset(&self) -> u64 {
+        ((self.pir.records() + self.digest().records()) * N * 8) as u64
+    }
+
     /// Bytes a bucket's file takes.
     pub fn bucket_bytes(&self) -> u64 {
-        ((self.pir.records() + self.digest().records()) * N * 8) as u64
+        let plain = match self.placement {
+            Placement::Bins => 0,
+            Placement::Rows => (self.pir.records() * self.pir.record_bytes()) as u64,
+        };
+        self.plain_offset() + plain
     }
 
     /// A record's database: its parameters and its value offset in the bucket's file.
     fn database(&self, digest: bool) -> (Params, usize) {
         if digest { (self.digest(), self.main_values()) } else { (self.pir, 0) }
     }
+
+    /// Where bin `bin`'s plain bytes are in a bucket's file (laid out in rows): its row's, then
+    /// its column's place in it.
+    fn plain_at(&self, bin: usize) -> u64 {
+        let (row, col) = (bin % self.pir.rows(), bin / self.pir.rows());
+        self.plain_offset() + ((row * self.pir.cols() + col) * self.pir.record_bytes()) as u64
+    }
 }
+
+/// Bytes of a bin (a PIR record at the default parameters).
+const BIN_BYTES: usize = N * 12 / 8;
 
 /// PIR parameters for 2^log2 bins: at most 2^6 folded columns, the rest rows (the measured
 /// sweet spot: a wider first dimension grows the registration, more folds the answer time).
@@ -255,6 +311,30 @@ fn write_record(file: &File, params: &Params, base: usize, index: usize, record:
     Ok(())
 }
 
+/// Writes a record everywhere a bucket's file keeps it: encoded for PIR and, a bin laid out in
+/// rows, its plain bytes.
+fn put_record(file: &File, shape: &Shape, digest: bool, index: usize, record: &[u8]) -> Result<()> {
+    let (params, base) = shape.database(digest);
+    write_record(file, &params, base, index, record)?;
+    if !digest && shape.placement == Placement::Rows {
+        let mut plain = record.to_vec();
+        plain.resize(shape.pir.record_bytes(), 0);
+        file.write_all_at(&plain, shape.plain_at(index)).map_err(io)?;
+    }
+    Ok(())
+}
+
+/// Reads a record of a bucket's file: its plain bytes if kept, else decoded from PIR.
+fn get_record(file: &File, shape: &Shape, digest: bool, index: usize) -> Result<Vec<u8>> {
+    if !digest && shape.placement == Placement::Rows {
+        let mut plain = vec![0u8; shape.pir.record_bytes()];
+        file.read_exact_at(&mut plain, shape.plain_at(index)).map_err(io)?;
+        return Ok(plain);
+    }
+    let (params, base) = shape.database(digest);
+    read_record(file, &params, base, index)
+}
+
 /// A bin's record: its entries, zero-padded.
 fn bin_record(params: &Params, entries: &[Entry]) -> Result<Vec<u8>> {
     let mut record = encode_bin(entries, params.record_bytes()).ok_or(Error::Internal("a bin outgrew itself"))?;
@@ -278,7 +358,10 @@ struct Bucket {
     block: (u64, [u8; 32]),
     /// Each digest record's hash.
     digests: Vec<[u8; 32]>,
-    /// The bucket's root: its stash and digests.
+    /// Laid out in rows: where each row starts ([`megarpc_private_proto::tables::row_of`]);
+    /// empty for a bucket of tails (and laid out in bins).
+    rows: Vec<u64>,
+    /// The bucket's root: its stash and digests (and row index).
     root: [u8; 32],
 }
 
@@ -291,9 +374,12 @@ impl Bucket {
         2 + self.stash.iter().map(|(_, v)| entry_bytes(v.len())).sum::<usize>()
     }
 
-    fn reroot(&mut self, bucket: u32, stash_size: usize) -> Result<()> {
-        let stash = stash_record(&self.stash, stash_size)?;
-        self.root = bucket_root(bucket, self.generation, &stash_hash(&stash), &self.digests);
+    fn reroot(&mut self, bucket: u32, stash_size: usize, placement: Placement) -> Result<()> {
+        let stash = stash_hash(&stash_record(&self.stash, stash_size)?);
+        self.root = match placement {
+            Placement::Bins => bucket_root(bucket, self.generation, &stash, &self.digests),
+            Placement::Rows => row_bucket_root(bucket, self.generation, &stash, &self.rows, &self.digests),
+        };
         Ok(())
     }
 
@@ -303,6 +389,7 @@ impl Bucket {
             entries: self.entries as u64,
             stash: self.stash.clone(),
             digests: self.digests.clone(),
+            rows: self.rows.clone(),
         }
     }
 }
@@ -310,6 +397,16 @@ impl Bucket {
 /// What a manifest keeps of a bucket (its bins are in its file).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct BucketState {
+    generation: u32,
+    entries: u64,
+    stash: Vec<Entry>,
+    digests: Vec<[u8; 32]>,
+    rows: Vec<u64>,
+}
+
+/// A bucket's state as format 1 kept it (laid out in bins: no row index).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct BucketStateBefore {
     generation: u32,
     entries: u64,
     stash: Vec<Entry>,
@@ -330,7 +427,7 @@ fn bucket_from_state(
     if len != shape.bucket_bytes() {
         return Err(Error::Storage(format!("{} is {len} bytes, not {}", path.display(), shape.bucket_bytes())));
     }
-    if state.digests.len() != digest_records(shape.pir.records()) {
+    if state.digests.len() != shape.digest_count() {
         return Err(Error::Storage(format!("bucket {bucket} has {} digest hashes", state.digests.len())));
     }
     let mut b = Bucket {
@@ -340,9 +437,10 @@ fn bucket_from_state(
         entries: state.entries as usize,
         block,
         digests: state.digests,
+        rows: state.rows,
         root: [0; 32],
     };
-    b.reroot(bucket, stash_bytes)?;
+    b.reroot(bucket, stash_bytes, shape.placement)?;
     Ok(b)
 }
 
@@ -363,6 +461,9 @@ struct Manifest {
     follower: Vec<u8>,
     /// How its records are laid out.
     records: u8,
+    placement: Placement,
+    /// Laid out in rows: its owners' buckets and tail tiers.
+    rows: Option<rows::RowState>,
 }
 
 /// A manifest as format 1 wrote it.
@@ -376,7 +477,7 @@ struct ManifestBefore {
     stash_bytes: u32,
     seed: [u8; 32],
     block: (u64, [u8; 32]),
-    states: Vec<BucketState>,
+    states: Vec<BucketStateBefore>,
     follower: Vec<u8>,
 }
 
@@ -385,11 +486,14 @@ pub fn manifest_buckets(dir: &Path) -> Result<u32> {
     Ok(decode_manifest(&std::fs::read(dir.join(MANIFEST)).map_err(io)?, "a table's manifest")?.buckets)
 }
 
-/// Writes the manifest in `dir` again as format 1 wrote it, without its records' layout: a table
-/// laid out before tables recorded it.
+/// Writes the manifest in `dir` (of a table laid out in bins) again as format 1 wrote it,
+/// without its records' layout or placement: a table laid out before tables recorded them.
 #[cfg(any(test, feature = "testing"))]
 pub fn write_manifest_as_before(dir: &Path) -> Result<()> {
     let m = decode_manifest(&std::fs::read(dir.join(MANIFEST)).map_err(io)?, "a table's manifest")?;
+    if m.placement != Placement::Bins {
+        return Err(Error::Internal("format 1 laid tables out in bins alone"));
+    }
     let before = ManifestBefore {
         kind: m.kind,
         chain_id: m.chain_id,
@@ -399,7 +503,16 @@ pub fn write_manifest_as_before(dir: &Path) -> Result<()> {
         stash_bytes: m.stash_bytes,
         seed: m.seed,
         block: m.block,
-        states: m.states,
+        states: m
+            .states
+            .into_iter()
+            .map(|s| BucketStateBefore {
+                generation: s.generation,
+                entries: s.entries,
+                stash: s.stash,
+                digests: s.digests,
+            })
+            .collect(),
         follower: m.follower,
     };
     write_atomic(&dir.join(MANIFEST), &encode_as(1, &before)?)
@@ -416,9 +529,21 @@ impl From<ManifestBefore> for Manifest {
             stash_bytes: m.stash_bytes,
             seed: m.seed,
             block: m.block,
-            states: m.states,
+            states: m
+                .states
+                .into_iter()
+                .map(|s| BucketState {
+                    generation: s.generation,
+                    entries: s.entries,
+                    stash: s.stash,
+                    digests: s.digests,
+                    rows: Vec::new(),
+                })
+                .collect(),
             follower: m.follower,
             records: 1,
+            placement: Placement::Bins,
+            rows: None,
         }
     }
 }
@@ -449,7 +574,7 @@ struct Journal {
 /// Writing it twice changes nothing.
 fn finish_journal(dir: &Path, journal: &Journal) -> Result<()> {
     let manifest = decode_manifest(&journal.manifest, "a journal's manifest")?;
-    let shape = Shape::from_header(manifest.buckets, &manifest.pir)?;
+    let shape = Shape::from_header(manifest.buckets, &manifest.pir, manifest.placement)?;
     let mut by_file: BTreeMap<(u32, u32), Vec<&RecordWrite>> = BTreeMap::new();
     for w in &journal.writes {
         by_file.entry((w.bucket, w.generation)).or_default().push(w);
@@ -467,8 +592,7 @@ fn finish_journal(dir: &Path, journal: &Journal) -> Result<()> {
                             .open(dir.join(bucket_file(*bucket, *generation)))
                             .map_err(io)?;
                         for w in writes {
-                            let (params, base) = shape.database(w.digest);
-                            write_record(&file, &params, base, w.index as usize, &w.record)?;
+                            put_record(&file, &shape, w.digest, w.index as usize, &w.record)?;
                         }
                         file.sync_data().map_err(io)?;
                     }
@@ -525,6 +649,8 @@ pub struct Table {
     stash_bytes: usize,
     dir: PathBuf,
     buckets: Vec<RwLock<Bucket>>,
+    /// Laid out in rows: its owners' buckets and tail tiers.
+    row_state: Option<Mutex<rows::RowState>>,
     /// Held for writing while a block's changes go in, so an answer always matches the signed
     /// root it carries.
     consistency: RwLock<()>,
@@ -566,8 +692,8 @@ pub struct UpdateReport {
     pub needs_larger: bool,
 }
 
-/// Lays a bucket's entries out into a new file (synced); `None` if they overflow its bins and
-/// stash.
+/// Lays a bucket's entries out in bins into a new file (synced); `None` if they overflow its bins
+/// and stash.
 fn layout(
     spec: &TableSpec,
     dir: &Path,
@@ -597,12 +723,38 @@ fn layout(
             return Ok(None);
         }
     }
-    let digest = spec.shape.digest();
-    let main = spec.shape.main_values();
+    let laid = Laid { bins, stash, rows: Vec::new(), count };
+    write_bucket(spec, dir, bucket, generation, laid, block).map(Some)
+}
+
+/// A bucket's entries as laid out: in its bins (by index) and its stash, with its row index.
+struct Laid {
+    bins: Vec<Vec<Entry>>,
+    stash: Vec<Entry>,
+    rows: Vec<u64>,
+    count: usize,
+}
+
+/// Writes a bucket laid out into a new file (synced): its bins encoded for PIR, their digest
+/// records and (laid out in rows) their plain bytes.
+fn write_bucket(
+    spec: &TableSpec,
+    dir: &Path,
+    bucket: u32,
+    generation: u32,
+    laid: Laid,
+    block: (u64, [u8; 32]),
+) -> Result<Bucket> {
+    let shape = &spec.shape;
+    let params = shape.pir;
+    let digest = shape.digest();
+    let main = shape.main_values();
     let mut values = vec![0u64; main + digest.records() * N];
+    let plain = shape.placement == Placement::Rows;
+    let mut plain_bytes = vec![0u8; if plain { params.records() * params.record_bytes() } else { 0 }];
     let empty_hash = bin_hash(&bin_record(&params, &[])?);
     let mut hashes = vec![empty_hash; params.records()];
-    for (i, bin) in bins.iter().enumerate() {
+    for (i, bin) in laid.bins.iter().enumerate() {
         if bin.is_empty() {
             continue;
         }
@@ -612,13 +764,20 @@ fn layout(
         for (offset, k) in pir::record_runs(&params, i) {
             values[offset..offset + TILE].copy_from_slice(&poly[k..k + TILE]);
         }
+        if plain {
+            let at = (shape.plain_at(i) - shape.plain_offset()) as usize;
+            plain_bytes[at..at + record.len()].copy_from_slice(&record);
+        }
     }
-    let mut digests = Vec::with_capacity(digest_records(params.records()));
-    for (r, chunk) in hashes.chunks(DIGEST_ARITY).enumerate() {
-        let mut record = chunk.concat();
-        record.resize(digest.record_bytes(), 0);
-        digests.push(digest_hash(&record));
-        let poly = pir::encode(&digest, &record)?;
+    let mut records = vec![vec![0u8; digest.record_bytes()]; shape.digest_count()];
+    for (i, hash) in hashes.iter().enumerate() {
+        let (r, slot) = shape.digest_place(i);
+        records[r][slot * 32..(slot + 1) * 32].copy_from_slice(hash);
+    }
+    let mut digests = Vec::with_capacity(records.len());
+    for (r, record) in records.iter().enumerate() {
+        digests.push(digest_hash(record));
+        let poly = pir::encode(&digest, record)?;
         for (offset, k) in pir::record_runs(&digest, r) {
             values[main + offset..main + offset + TILE].copy_from_slice(&poly[k..k + TILE]);
         }
@@ -626,17 +785,38 @@ fn layout(
     let path = dir.join(bucket_file(bucket, generation));
     let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).map_err(io)?;
     write_values(&file, 0, &values)?;
+    if plain {
+        file.write_all_at(&plain_bytes, shape.plain_offset()).map_err(io)?;
+    }
     file.sync_all().map_err(io)?;
-    let mut b = Bucket { generation, path, stash, entries: count, block, digests, root: [0; 32] };
-    b.reroot(bucket, spec.stash_bytes)?;
-    Ok(Some(b))
+    let mut b = Bucket {
+        generation,
+        path,
+        stash: laid.stash,
+        entries: laid.count,
+        block,
+        digests,
+        rows: laid.rows,
+        root: [0; 32],
+    };
+    b.reroot(bucket, spec.stash_bytes, shape.placement)?;
+    Ok(b)
 }
 
 impl Table {
-    /// A table over buckets already laid out in `dir`.
-    fn from_states(spec: &TableSpec, dir: &Path, states: Vec<BucketState>, block: (u64, [u8; 32])) -> Result<Self> {
+    /// A table over buckets already laid out in `dir` (`row_state` with them, laid out in rows).
+    fn from_states(
+        spec: &TableSpec,
+        dir: &Path,
+        states: Vec<BucketState>,
+        row_state: Option<rows::RowState>,
+        block: (u64, [u8; 32]),
+    ) -> Result<Self> {
         if states.len() != spec.shape.buckets() {
             return Err(Error::Storage(format!("{} buckets for a table of {}", states.len(), spec.shape.buckets)));
+        }
+        if row_state.is_some() != (spec.shape.placement == Placement::Rows) {
+            return Err(Error::Storage("a table laid out in rows (and only one) has their state".to_owned()));
         }
         let mut buckets = Vec::with_capacity(states.len());
         for (i, state) in states.into_iter().enumerate() {
@@ -652,6 +832,7 @@ impl Table {
             stash_bytes: spec.stash_bytes,
             dir: dir.to_owned(),
             buckets,
+            row_state: row_state.map(Mutex::new),
             consistency: RwLock::new(()),
             root: RwLock::new(None),
             pending: Mutex::new(None),
@@ -674,12 +855,12 @@ impl Table {
             kind: manifest.kind,
             chain_id: manifest.chain_id,
             epoch: manifest.epoch,
-            shape: Shape::from_header(manifest.buckets, &manifest.pir)?,
+            shape: Shape::from_header(manifest.buckets, &manifest.pir, manifest.placement)?,
             stash_bytes: manifest.stash_bytes as usize,
             seed: manifest.seed,
             records: manifest.records,
         };
-        let table = Self::from_states(&spec, dir, manifest.states, manifest.block)?;
+        let table = Self::from_states(&spec, dir, manifest.states, manifest.rows, manifest.block)?;
         // anything else is left from an update that never committed (a journal being written, a
         // bucket laid out anew)
         let keep: HashSet<PathBuf> = table.buckets.iter().map(|b| b.read().path.clone()).collect();
@@ -749,7 +930,15 @@ impl Table {
             generations: self.buckets.iter().map(|b| b.read().generation).collect(),
             stash_bytes: self.stash_bytes as u32,
             records: self.records,
+            placement: self.shape.placement,
+            owner_buckets: self.owner_buckets(),
+            tail: self.row_state.as_ref().map(|s| s.lock().tail.clone()).unwrap_or_default(),
         }
+    }
+
+    /// The buckets owners' rows are in (laid out in bins, every bucket).
+    pub fn owner_buckets(&self) -> u32 {
+        self.row_state.as_ref().map_or(self.shape.buckets, |s| s.lock().owner_buckets)
     }
 
     fn manifest(&self, follower: &[u8]) -> Manifest {
@@ -765,6 +954,8 @@ impl Table {
             states: self.buckets.iter().map(|b| b.read().state()).collect(),
             follower: follower.to_vec(),
             records: self.records,
+            placement: self.shape.placement,
+            rows: self.row_state.as_ref().map(|s| s.lock().clone()),
         }
     }
 
@@ -783,8 +974,7 @@ impl Table {
         {
             return Ok(record.clone());
         }
-        let (params, base) = self.shape.database(digest);
-        read_record(file, &params, base, index)
+        get_record(file, &self.shape, digest, index)
     }
 
     /// Writes a record: into the running update, or straight into the file outside one.
@@ -801,8 +991,7 @@ impl Table {
             pending.records.insert((bucket, generation, digest, index as u32), record);
             return Ok(());
         }
-        let (params, base) = self.shape.database(digest);
-        write_record(file, &params, base, index, &record)
+        put_record(file, &self.shape, digest, index, &record)
     }
 
     /// Bin `index` of a bucket, decoded into its entries.
@@ -813,7 +1002,7 @@ impl Table {
     /// Writes bin `index` of a bucket and its hash into its digest record.
     fn write_bin(&self, b: &mut Bucket, file: &File, bucket: u32, index: usize, entries: &[Entry]) -> Result<()> {
         let record = bin_record(&self.shape.pir, entries)?;
-        let (r, slot) = (index / DIGEST_ARITY, index % DIGEST_ARITY);
+        let (r, slot) = self.shape.digest_place(index);
         let mut digests = self.read_rec(file, bucket, b.generation, true, r)?;
         digests[slot * 32..(slot + 1) * 32].copy_from_slice(&bin_hash(&record));
         b.digests[r] = digest_hash(&digests);
@@ -832,14 +1021,22 @@ impl Table {
 
     /// The value under `key`.
     pub fn get(&self, key: &Key) -> Result<Option<Vec<u8>>> {
+        if self.shape.placement == Placement::Rows {
+            let owned = self.owner_entries(&megarpc_private_proto::tables::owner_of(key))?;
+            return Ok(owned.into_iter().find(|(k, _)| k == key).map(|(_, v)| v));
+        }
         let bucket_no = bucket_of(key, self.shape.buckets);
         let b = self.buckets[bucket_no as usize].read();
         let bin = self.read_bin(&b.open()?, bucket_no, b.generation, self.bin(bucket_no, b.generation, key))?;
         Ok(bin.into_iter().chain(b.stash.iter().cloned()).find(|(k, _)| k == key).map(|(_, v)| v))
     }
 
-    /// Sets (or with `None` removes) `key`'s value.
+    /// Sets (or with `None` removes) `key`'s value (laid out in bins: a table laid out in rows
+    /// sets an owner's records together, [`Self::set_owner`]).
     pub fn upsert(&self, key: Key, value: Option<Vec<u8>>) -> Result<UpdateReport> {
+        if self.shape.placement != Placement::Bins {
+            return Err(Error::Internal("a table laid out in rows sets an owner's records together"));
+        }
         let bucket_no = bucket_of(&key, self.shape.buckets);
         let params = self.shape.pir;
         let mut b = self.buckets[bucket_no as usize].write();
@@ -858,7 +1055,7 @@ impl Table {
             if existed {
                 b.entries -= 1;
             }
-            b.reroot(bucket_no, self.stash_bytes)?;
+            b.reroot(bucket_no, self.stash_bytes, self.shape.placement)?;
             return Ok(UpdateReport::default());
         };
         if !existed {
@@ -869,7 +1066,7 @@ impl Table {
         candidate.sort();
         if encode_bin(&candidate, params.record_bytes()).is_some() {
             self.write_bin(&mut b, &file, bucket_no, index, &candidate)?;
-            b.reroot(bucket_no, self.stash_bytes)?;
+            b.reroot(bucket_no, self.stash_bytes, self.shape.placement)?;
             return Ok(UpdateReport::default());
         }
         if bin.len() < in_bin {
@@ -878,7 +1075,7 @@ impl Table {
         if b.stash_used() + entry_bytes(value.len()) <= self.stash_bytes {
             b.stash.push((key, value));
             b.stash.sort();
-            b.reroot(bucket_no, self.stash_bytes)?;
+            b.reroot(bucket_no, self.stash_bytes, self.shape.placement)?;
             return Ok(UpdateReport::default());
         }
         // the bin and the stash are full: lay the bucket out again under a new generation
@@ -898,7 +1095,7 @@ impl Table {
             }
         }
         b.entries -= 1;
-        b.reroot(bucket_no, self.stash_bytes)?;
+        b.reroot(bucket_no, self.stash_bytes, self.shape.placement)?;
         Ok(UpdateReport { relaid: false, needs_larger: true })
     }
 
@@ -1004,13 +1201,16 @@ impl Table {
     }
 
     /// Answers `query` against bucket `bucket` of generation `generation`, reading the bucket a
-    /// column at a time.
+    /// column at a time: a bin, or (laid out in rows) a whole row.
     pub fn answer(&self, bucket: u32, generation: u32, query: &Query, digest_query: &Query) -> Result<Answer> {
         let _consistent = self.consistency.read();
         let root = self.root.read().clone().ok_or(Error::NotReady)?;
         let b = self.buckets.get(bucket as usize).ok_or(Error::BadRequest("no such bucket"))?.read();
         if b.generation != generation {
             return Err(Error::EpochGone);
+        }
+        if query.params != self.shape.query_params() || digest_query.params != self.shape.digest() {
+            return Err(Error::BadRequest("the query doesn't fit the table's parameters"));
         }
         let file = &b.open()?;
         let response = answer_database(file, &self.shape.pir, 0, query)?;
@@ -1035,6 +1235,7 @@ impl Table {
             generation,
             response,
             stash,
+            rows: b.rows.clone(),
             proof,
         })
     }
@@ -1042,6 +1243,15 @@ impl Table {
     /// The bucket's generation.
     pub fn generation(&self, bucket: u32) -> Option<u32> {
         self.buckets.get(bucket as usize).map(|b| b.read().generation)
+    }
+
+    /// An owners' bucket's generation and row index (laid out in rows).
+    pub fn row_index(&self, bucket: u32) -> Result<(u32, Vec<u64>)> {
+        if self.shape.placement != Placement::Rows || bucket >= self.owner_buckets() {
+            return Err(Error::BadRequest("no owners' bucket of a table laid out in rows"));
+        }
+        let b = self.buckets[bucket as usize].read();
+        Ok((b.generation, b.rows.clone()))
     }
 }
 
@@ -1055,7 +1265,8 @@ enum Crash {
 }
 
 /// Answers `query` against the database at value offset `base` of a bucket's file, reading it a
-/// column at a time: a reader thread fetches the next column while this one is summed.
+/// column at a time: a reader thread fetches the next column while this one is summed. A query
+/// folding fewer levels gets every response its folds leave, one after the other.
 fn answer_database(file: &File, params: &Params, base: usize, query: &Query) -> Result<Vec<u8>> {
     let params = *params;
     let mut answerer = Answerer::new(&params, query)?;
@@ -1083,7 +1294,7 @@ fn answer_database(file: &File, params: &Params, base: usize, query: &Query) -> 
         }
         Ok(())
     })?;
-    Ok(answerer.finish()?.to_bytes())
+    Ok(answerer.finish_all()?.iter().flat_map(|r| r.to_bytes()).collect())
 }
 
 /// How a builder lays its table out.
@@ -1091,17 +1302,23 @@ fn answer_database(file: &File, params: &Params, base: usize, query: &Query) -> 
 pub struct LayoutSpec {
     pub epoch: u64,
     pub max_bins_log2: u32,
-    /// Room beyond the entries, as a multiple of them.
+    /// Room beyond the entries, as a multiple of them (laid out in bins).
     pub growth: usize,
     pub stash_bytes: usize,
     /// The block the table is at once laid out.
     pub block: (u64, [u8; 32]),
+    pub placement: Placement,
+    /// Laid out in rows: another table's bucket count (the accounts'), which the owners' bucket
+    /// count divides or is a multiple of, so each of one table's buckets lies inside one of the
+    /// other's (0: none).
+    pub nest_with: u32,
 }
 
 /// A layout in progress: its shape, and the groups laid out so far.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct LayoutState {
     epoch: u64,
+    /// Laid out in rows, the owners' buckets until the tails are laid out.
     buckets: u32,
     pir: Vec<u8>,
     stash_bytes: u32,
@@ -1114,6 +1331,9 @@ struct LayoutState {
     next_group: u32,
     /// The buckets of the groups laid out so far.
     laid: Vec<BucketState>,
+    placement: Placement,
+    /// Laid out in rows: the tails set aside so far.
+    tails: rows::TailCount,
 }
 
 /// A build's checkpoint.
@@ -1267,6 +1487,10 @@ impl TableBuilder {
         self.count == 0
     }
 
+    pub fn kind(&self) -> TableKind {
+        self.kind
+    }
+
     /// Saves the build as it is, with `extra` (the caller's progress, given back on resuming).
     pub fn checkpoint(&mut self, extra: &[u8]) -> Result<()> {
         self.spill.flush().map_err(io)?;
@@ -1296,7 +1520,10 @@ impl TableBuilder {
         if self.layout.is_none() {
             self.spill.flush().map_err(io)?;
             self.spill.get_ref().sync_data().map_err(io)?;
-            let shape = Shape::for_bytes(self.bytes, spec.max_bins_log2, spec.growth)?;
+            let shape = match spec.placement {
+                Placement::Bins => Shape::for_bytes(self.bytes, spec.max_bins_log2, spec.growth)?,
+                Placement::Rows => rows::shape_for(self.bytes, spec.max_bins_log2, spec.nest_with)?,
+            };
             self.layout = Some(self.plan(spec.epoch, shape, spec.stash_bytes, spec.block));
             self.save(None, extra)?;
         }
@@ -1305,7 +1532,11 @@ impl TableBuilder {
                 Err(Error::Full) => {
                     let l = self.layout.take().expect("planned");
                     let _ = std::fs::remove_dir_all(self.table_dir(l.epoch));
-                    let shape = Shape::from_header(l.buckets, &l.pir)?.larger(spec.max_bins_log2)?;
+                    let shape = Shape::from_header(l.buckets, &l.pir, l.placement)?;
+                    let shape = match l.placement {
+                        Placement::Bins => shape.larger(spec.max_bins_log2)?,
+                        Placement::Rows => rows::larger(&shape, spec.max_bins_log2, spec.nest_with)?,
+                    };
                     self.layout = Some(self.plan(l.epoch, shape, l.stash_bytes as usize, l.block));
                     self.save(None, extra)?;
                 }
@@ -1329,6 +1560,8 @@ impl TableBuilder {
             partitioned: false,
             next_group: 0,
             laid: Vec::new(),
+            placement: shape.placement,
+            tails: rows::TailCount::default(),
         }
     }
 
@@ -1342,7 +1575,7 @@ impl TableBuilder {
 
     fn lay_out(&mut self, extra: &[u8], stop: &dyn Fn() -> bool) -> Result<Option<Table>> {
         let l = self.layout.clone().expect("planned");
-        let shape = Shape::from_header(l.buckets, &l.pir)?;
+        let shape = Shape::from_header(l.buckets, &l.pir, l.placement)?;
         let spec = TableSpec {
             kind: self.kind,
             chain_id: self.chain_id,
@@ -1374,6 +1607,11 @@ impl TableBuilder {
             self.layout.as_mut().expect("planned").partitioned = true;
             self.save(None, extra)?;
         }
+        // laid out in rows, owners too large for a row set their tails aside as they go
+        let mut tails = match l.placement {
+            Placement::Bins => None,
+            Placement::Rows => Some(rows::TailSink::open(&self.dir, &shape, &l.tails)?),
+        };
         // lay each group's buckets out
         for g in l.next_group as usize..groups {
             if stop() {
@@ -1391,10 +1629,14 @@ impl TableBuilder {
                     break;
                 }
                 let mut bucket_laid = None;
-                for generation in 0..RELAYOUT_TRIES {
-                    if let Some(b) = layout(&spec, &dir, bucket, generation, entries.clone(), l.block)? {
-                        bucket_laid = Some(b);
-                        break;
+                if let Some(tails) = tails.as_mut() {
+                    bucket_laid = rows::lay_owners(&spec, &dir, bucket, entries, l.block, tails)?;
+                } else {
+                    for generation in 0..RELAYOUT_TRIES {
+                        if let Some(b) = layout(&spec, &dir, bucket, generation, entries.clone(), l.block)? {
+                            bucket_laid = Some(b);
+                            break;
+                        }
                     }
                 }
                 laid.push(bucket_laid.ok_or(Error::Full)?.state());
@@ -1402,15 +1644,30 @@ impl TableBuilder {
             let state = self.layout.as_mut().expect("planned");
             state.laid.extend(laid);
             state.next_group = g as u32 + 1;
+            if let Some(tails) = tails.as_mut() {
+                state.tails = tails.checkpoint()?;
+            }
             self.save(None, extra)?;
             let _ = std::fs::remove_file(self.group_path(g));
         }
         let l = self.layout.clone().expect("planned");
-        let table = Table::from_states(&spec, &dir, l.laid, l.block)?;
+        let (spec, laid, row_state) = match tails {
+            None => (spec, l.laid, None),
+            Some(tails) => {
+                drop(tails);
+                let (tail_buckets, row_state) = rows::lay_tails(&spec, &self.dir, &dir, &l.tails, l.block)?;
+                let shape = Shape { buckets: shape.buckets + tail_buckets.len() as u32, ..shape };
+                let mut laid = l.laid;
+                laid.extend(tail_buckets);
+                (TableSpec { shape, ..spec }, laid, Some(row_state))
+            }
+        };
+        let table = Table::from_states(&spec, &dir, laid, row_state, l.block)?;
         table.write_manifest(&[])?;
         let name = dir.file_name().and_then(|n| n.to_str()).ok_or(Error::Internal("a table directory's name"))?;
         self.save(Some(name.to_owned()), extra)?;
         let _ = std::fs::remove_file(self.dir.join(SPILL));
+        rows::TailSink::discard(&self.dir);
         Ok(Some(table))
     }
 }
@@ -1419,8 +1676,11 @@ impl TableBuilder {
 mod tests {
     use megarpc_private_proto::pir::{Response, SecretKey};
     use megarpc_private_proto::signed::{Context, Signer, Verifier};
-    use megarpc_private_proto::tables::{decode_bin, find, keccak};
+    use megarpc_private_proto::tables::{
+        OWNER_BYTES, TailPointer, decode_bin, find, keccak, owner_of, row_of, tail_key,
+    };
     use megarpc_private_proto::verify::{IntegrityError, verify_answer};
+    use megarpc_private_proto::wire::Location;
     use rand::SeedableRng;
 
     use super::*;
@@ -1448,7 +1708,8 @@ mod tests {
         let at = params.locate(key).unwrap();
         let sk = SecretKey::generate(rng);
         let main = Query::new(&params.pir_params().unwrap(), &sk, at.bin, rng).unwrap();
-        let digest = Query::new(&params.digest_params().unwrap(), &sk, at.bin / DIGEST_ARITY, rng).unwrap();
+        let digest_index = at.bin / megarpc_private_proto::tables::DIGEST_ARITY;
+        let digest = Query::new(&params.digest_params().unwrap(), &sk, digest_index, rng).unwrap();
         let answer = table.answer(at.bucket, at.generation, &main, &digest).unwrap();
         let bin = Response::from_bytes(&answer.response).unwrap().decode(&sk);
         let digest_record = Response::from_bytes(&answer.proof.digest_response).unwrap().decode(&sk);
@@ -1460,7 +1721,15 @@ mod tests {
     }
 
     fn spec(max_bins_log2: u32, stash_bytes: usize) -> LayoutSpec {
-        LayoutSpec { epoch: 1, max_bins_log2, growth: 1, stash_bytes, block: (5, [5; 32]) }
+        LayoutSpec {
+            epoch: 1,
+            max_bins_log2,
+            growth: 1,
+            stash_bytes,
+            block: (5, [5; 32]),
+            placement: Placement::Bins,
+            nest_with: 0,
+        }
     }
 
     fn build(dir: &Path, all: &[Entry], max_bins_log2: u32, kind: TableKind) -> Table {
@@ -1479,8 +1748,9 @@ mod tests {
     fn lookup(table: &Table, key: &Key, rng: &mut rand::rngs::StdRng) -> Option<Vec<u8>> {
         let (answer, bin, digest_record) = query(table, key, rng);
         let params = table.params();
+        let at = params.locate(key).unwrap();
         let root =
-            verify_answer(&params, &verifier(), params.locate(key).unwrap(), &answer, &bin, &digest_record).unwrap();
+            verify_answer(&params, &verifier(), at, &answer, std::slice::from_ref(&bin), &digest_record).unwrap();
         assert_eq!(root.block_number, answer.block_number);
         let bin = decode_bin(&bin).unwrap();
         let stash = decode_bin(&answer.stash).unwrap();
@@ -1776,8 +2046,9 @@ mod tests {
         let params = table.params();
         let at = params.locate(&key).unwrap();
         let (answer, bin, digest) = query(&table, &key, &mut rng);
-        let check =
-            |answer: &Answer, bin: &[u8], digest: &[u8]| verify_answer(&params, &verifier(), at, answer, bin, digest);
+        let check = |answer: &Answer, bin: &[u8], digest: &[u8]| {
+            verify_answer(&params, &verifier(), at, answer, &[bin.to_vec()], digest)
+        };
         assert!(check(&answer, &bin, &digest).is_ok());
         // a bin with one byte changed
         let mut forged = bin.clone();
@@ -1785,7 +2056,7 @@ mod tests {
         assert_eq!(check(&answer, &forged, &digest), Err(IntegrityError::Bin));
         // a digest record changed to match it
         let mut forged_digest = digest.clone();
-        let slot = at.bin % DIGEST_ARITY;
+        let slot = at.bin % megarpc_private_proto::tables::DIGEST_ARITY;
         forged_digest[slot * 32..(slot + 1) * 32].copy_from_slice(&bin_hash(&forged));
         assert_eq!(check(&answer, &forged, &forged_digest), Err(IntegrityError::Digest));
         // a stash with an entry slipped in
@@ -1817,6 +2088,224 @@ mod tests {
         assert_eq!(table.len(), 2_000);
         for (k, v) in all.iter().step_by(101) {
             assert_eq!(table.get(k).unwrap().as_ref(), Some(v));
+        }
+    }
+
+    /// Owner `n`'s records: `pages` of `size` bytes each, keyed as holdings are (the owner's
+    /// start, then the page number).
+    fn owned(n: u32, pages: u16, size: usize) -> ([u8; OWNER_BYTES], Vec<Entry>) {
+        let owner = owner_of(&keccak(&n.to_be_bytes()));
+        let entries = (0..pages)
+            .map(|p| {
+                let mut key = [0u8; 32];
+                key[..OWNER_BYTES].copy_from_slice(&owner);
+                key[OWNER_BYTES..].copy_from_slice(&p.to_be_bytes());
+                (key, vec![(n % 251) as u8 + p as u8; size])
+            })
+            .collect();
+        (owner, entries)
+    }
+
+    fn build_rows(dir: &Path, all: &[Entry], max_bins_log2: u32, nest_with: u32) -> Table {
+        let work = dir.join("build");
+        let mut b = TableBuilder::create(&work, dir, TableKind::Holdings, 1).unwrap();
+        for (k, v) in all {
+            b.push(*k, v).unwrap();
+        }
+        let spec = LayoutSpec { placement: Placement::Rows, nest_with, ..spec(max_bins_log2, 4096) };
+        let table = b.finish(&spec, b"", &|| false).unwrap().unwrap();
+        TableBuilder::discard(&work);
+        seal(&table);
+        table
+    }
+
+    /// Row `at` of a table laid out in rows, read privately (the whole row) and checked against
+    /// the signed root: its entries and its stash's.
+    fn read_row(table: &Table, at: Location, rng: &mut rand::rngs::StdRng) -> Vec<Entry> {
+        let params = table.params();
+        let sk = SecretKey::generate(rng);
+        let main = Query::new(&params.query_params().unwrap(), &sk, at.bin, rng).unwrap();
+        let digest = Query::new(&params.digest_params().unwrap(), &sk, at.bin, rng).unwrap();
+        let answer = table.answer(at.bucket, at.generation, &main, &digest).unwrap();
+        let size = params.query_params().unwrap().response_bytes();
+        let records: Vec<Vec<u8>> =
+            answer.response.chunks(size).map(|r| Response::from_bytes(r).unwrap().decode(&sk)).collect();
+        assert_eq!(records.len(), params.pir_params().unwrap().cols(), "a record per column");
+        let digest_record = Response::from_bytes(&answer.proof.digest_response).unwrap().decode(&sk);
+        verify_answer(&params, &verifier(), at, &answer, &records, &digest_record).unwrap();
+        let mut out = decode_bin(&answer.stash).unwrap();
+        for r in &records {
+            out.extend(decode_bin(r).unwrap());
+        }
+        out
+    }
+
+    /// An owner's records as a client reads them: its row (found by its bucket's row index), then
+    /// its tail's rows if its pointer has one. Its pointer too, if it has one.
+    fn read_owner(
+        table: &Table,
+        owner: &[u8; OWNER_BYTES],
+        rng: &mut rand::rngs::StdRng,
+    ) -> (Vec<Entry>, Option<TailPointer>) {
+        let params = table.params();
+        let key = tail_key(owner);
+        let bucket = params.owner_bucket(&key);
+        let (generation, rows) = table.row_index(bucket).unwrap();
+        let at = Location { bucket, generation, bin: row_of(&rows, &key) };
+        let mut mine: Vec<Entry> =
+            read_row(table, at, rng).into_iter().filter(|(k, _)| owner_of(k) == *owner).collect();
+        let pointer = mine.iter().find(|(k, _)| *k == key).map(|(_, v)| TailPointer::decode(v).unwrap());
+        mine.retain(|(k, _)| *k != key);
+        if let Some(p) = pointer.filter(|p| !p.truncated) {
+            for at in params.tail_rows(&p).unwrap() {
+                mine.extend(read_row(table, at, rng));
+            }
+        }
+        mine.sort();
+        (mine, pointer)
+    }
+
+    #[test]
+    fn owners_share_rows_and_those_too_large_keep_tails() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(20);
+        // 16-bin buckets (4 rows of 4 bins, two 1,000-byte pages a bin): eight such pages a row
+        let mut owners: Vec<([u8; OWNER_BYTES], Vec<Entry>)> =
+            (0..150).map(|n| owned(n, 1 + (n % 3) as u16, 200)).collect();
+        owners.push(owned(1_000, 6, 1_000)); // a row of its own
+        owners.push(owned(1_001, 20, 1_000)); // a tail of 3 rows: the 4-row tier
+        owners.push(owned(1_002, 21, 1_000));
+        owners.push(owned(1_003, 40, 1_000)); // 5 rows: the 8-row tier
+        owners.push(owned(1_004, 600, 1_000)); // past the largest tier
+        let all: Vec<Entry> = owners.iter().flat_map(|(_, e)| e.clone()).collect();
+        let table = build_rows(dir.path(), &all, 4, 0);
+        let params = table.params();
+        assert_eq!(params.placement, Placement::Rows);
+        assert!(params.owner_buckets > 1 && params.owner_buckets < params.buckets, "{params:?}");
+        let tiers: Vec<(u8, u32)> = params.tail.iter().filter(|t| t.groups > 0).map(|t| (t.rows, t.groups)).collect();
+        assert_eq!(tiers, vec![(4, 1), (8, 1)], "a group each for the tiers taken");
+        for (n, (owner, entries)) in owners.iter().enumerate() {
+            let (read, pointer) = read_owner(&table, owner, &mut rng);
+            let mut kept = table.owner_entries(owner).unwrap();
+            kept.retain(|(k, _)| *k != tail_key(owner));
+            if n == owners.len() - 1 {
+                // only its first page, and the pointer saying so
+                assert!(pointer.is_some_and(|p| p.truncated));
+                assert_eq!(read, entries[..1].to_vec());
+                assert_eq!(kept, entries[..1].to_vec());
+                continue;
+            }
+            assert_eq!(&read, entries, "owner {n}");
+            assert_eq!(&kept, entries, "owner {n}");
+            let tail_rows = pointer.map(|p| p.rows);
+            let expected = match n {
+                151 | 152 => Some(4),
+                153 => Some(8),
+                _ => None,
+            };
+            assert_eq!(tail_rows, expected, "owner {n}");
+        }
+        // a key's value, as the bins table's `get` gives it
+        let (owner, entries) = &owners[7];
+        assert_eq!(table.get(&entries[0].0).unwrap(), Some(entries[0].1.clone()));
+        assert_eq!(table.get(&tail_key(owner)).unwrap(), None);
+        assert!(table.upsert(entries[0].0, None).is_err(), "rows are set an owner at a time");
+    }
+
+    #[test]
+    fn an_owners_records_change_move_and_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(21);
+        let mut owners: Vec<([u8; OWNER_BYTES], Vec<Entry>)> =
+            (0..60).map(|n| owned(n, 1 + (n % 2) as u16, 300)).collect();
+        let all: Vec<Entry> = owners.iter().flat_map(|(_, e)| e.clone()).collect();
+        // a tier to grow into: one owner large enough for a tail at the build
+        owners.push(owned(500, 12, 1_000));
+        let all: Vec<Entry> = all.into_iter().chain(owners[60].1.clone()).collect();
+        let table = build_rows(dir.path(), &all, 4, 0);
+        let set = |t: &Table, owner: &[u8; OWNER_BYTES], entries: Vec<Entry>| {
+            t.update(|t| t.set_owner(owner, entries), sign, b"after").unwrap()
+        };
+
+        // owner 3 grows into a tail, owner 4 goes, owner 600 comes, the large one shrinks into its row
+        let grown = owned(3, 12, 1_000);
+        assert_eq!(set(&table, &grown.0, grown.1.clone()), UpdateReport::default());
+        assert_eq!(read_owner(&table, &grown.0, &mut rng).0, grown.1);
+        assert!(read_owner(&table, &grown.0, &mut rng).1.is_some_and(|p| p.rows == 2 && !p.truncated));
+        set(&table, &owners[4].0, Vec::new());
+        assert_eq!(read_owner(&table, &owners[4].0, &mut rng), (Vec::new(), None));
+        let fresh = owned(600, 2, 300);
+        set(&table, &fresh.0, fresh.1.clone());
+        let shrunk = owned(500, 2, 300);
+        set(&table, &shrunk.0, shrunk.1.clone());
+        assert_eq!(read_owner(&table, &shrunk.0, &mut rng), (shrunk.1.clone(), None));
+        let used: usize = table.row_state.as_ref().unwrap().lock().used.iter().flatten().filter(|u| **u).count();
+        assert_eq!(used, 1, "the tail the large owner left is free again");
+
+        // opened again: the same layout, contents and tails
+        let (params, root) = (table.params(), table.root_body());
+        let path = table.dir().to_owned();
+        drop(table);
+        let (table, follower) = Table::open(&path).unwrap();
+        assert_eq!(follower, b"after");
+        assert_eq!((table.params(), table.root_body()), (params, root));
+        seal(&table);
+        assert_eq!(read_owner(&table, &grown.0, &mut rng).0, grown.1);
+        assert_eq!(read_owner(&table, &fresh.0, &mut rng).0, fresh.1);
+        assert_eq!(read_owner(&table, &owners[9].0, &mut rng).0, owners[9].1);
+    }
+
+    #[test]
+    fn a_full_row_overflows_to_the_stash_then_lays_its_bucket_out_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(22);
+        let owners: Vec<([u8; OWNER_BYTES], Vec<Entry>)> = (0..40).map(|n| owned(n, 2, 500)).collect();
+        let all: Vec<Entry> = owners.iter().flat_map(|(_, e)| e.clone()).collect();
+        let table = build_rows(dir.path(), &all, 6, 0);
+        let params = table.params();
+        assert_eq!(params.owner_buckets, 1, "one bucket");
+        // the owners of row 0 grow, one after another, until the bucket is laid out again
+        let (_, rows) = table.row_index(0).unwrap();
+        let in_row_0: Vec<usize> = (0..owners.len()).filter(|&i| row_of(&rows, &tail_key(&owners[i].0)) == 0).collect();
+        let mut grown = owners.clone();
+        let mut relaid = false;
+        for &i in &in_row_0 {
+            grown[i] = owned(i as u32, 6, 1_000);
+            let report = table.update(|t| t.set_owner(&grown[i].0, grown[i].1.clone()), sign, b"").unwrap();
+            assert!(!report.needs_larger);
+            if report.relaid {
+                relaid = true;
+                break;
+            }
+        }
+        assert!(relaid, "row 0 and the stash filled up");
+        let after = table.params();
+        assert_eq!(after.generations[0], params.generations[0] + 1);
+        assert_ne!(table.row_index(0).unwrap().1, rows, "the rows were packed again");
+        for (owner, entries) in &grown {
+            assert_eq!(&read_owner(&table, owner, &mut rng).0, entries);
+        }
+        // a query made for the old generation is refused
+        let sk = SecretKey::generate(&mut rng);
+        let main = Query::new(&params.query_params().unwrap(), &sk, 0, &mut rng).unwrap();
+        let digest = Query::new(&params.digest_params().unwrap(), &sk, 0, &mut rng).unwrap();
+        assert!(matches!(table.answer(0, params.generations[0], &main, &digest), Err(Error::EpochGone)));
+        // and a bin's query isn't a row's
+        let bin_query = Query::new(&params.pir_params().unwrap(), &sk, 0, &mut rng).unwrap();
+        assert!(matches!(table.answer(0, after.generations[0], &bin_query, &digest), Err(Error::BadRequest(_))));
+    }
+
+    #[test]
+    fn owners_buckets_nest_with_the_accounts_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let owners: Vec<([u8; OWNER_BYTES], Vec<Entry>)> = (0..300).map(|n| owned(n, 1, 600)).collect();
+        let all: Vec<Entry> = owners.iter().flat_map(|(_, e)| e.clone()).collect();
+        let table = build_rows(dir.path(), &all, 4, 7);
+        let owner_buckets = table.params().owner_buckets;
+        assert!(owner_buckets.is_multiple_of(7) || 7u32.is_multiple_of(owner_buckets), "{owner_buckets}");
+        let mut rng = rand::rngs::StdRng::seed_from_u64(23);
+        for (owner, entries) in owners.iter().step_by(17) {
+            assert_eq!(&read_owner(&table, owner, &mut rng).0, entries);
         }
     }
 }
